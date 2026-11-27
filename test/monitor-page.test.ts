@@ -37,6 +37,9 @@ test("Monitor 页：分栏、搜索、分页、弹窗与空态占位都在", () 
   }
   assert.match(html, /data-monitor-search/);
   assert.match(html, /data-monitor-query/);
+  const eventsHead = html.match(/<div class="monitor-section-head">([\s\S]*?)<\/nav>/)?.[1] ?? "";
+  assert.match(eventsHead, /<h2 class="monitor-section-title">Records<\/h2>/);
+  assert.match(eventsHead, /class="monitor-tabs"/);
   assert.match(html, /data-monitor-action="prev"/);
   assert.match(html, /data-monitor-action="next"/);
   assert.match(html, /data-monitor-dialog/);

@@ -202,6 +202,100 @@ test("详情页：未知 id 显示缺失状态，不渲染表单与删除", () =
   assert.doesNotMatch(html, /data-action="delete-provider"/);
 });
 
+test("供应商 Header：键值行、动态会话说明、添加删除与转义", () => {
+  const demo = DEMO_PROVIDERS.find((provider) => provider.id === "deepseek");
+  assert.ok(demo);
+  const html = renderDetail(context("zh"), "deepseek", {
+    ...demo,
+    inferenceGatewayApiKey: "",
+    inferenceGatewayHeaders: {
+      "x-session": "{{sessionId}}",
+      "x-note": '\"><script>alert(1)</script>',
+    },
+  });
+  assert.match(html, /自定义请求头/);
+  assert.match(html, /data-action="add-provider-header"/);
+  assert.equal((html.match(/data-role="provider-header-row"/g) ?? []).length, 2);
+  assert.match(html, /value="x-session"/);
+  assert.match(html, /value="\{\{sessionId\}\}"/);
+  assert.match(html, /x-opencode-session = \{\{sessionId\}\}/);
+  assert.doesNotMatch(html, /<script>/i);
+  assert.match(html, /&quot;&gt;&lt;script&gt;/);
+});
+
+test("额度脚本指南：完整说明 ctx、受限 fetch、返回值、数据去向与通用示例", () => {
+  const demo = DEMO_PROVIDERS.find((provider) => provider.id === "deepseek");
+  assert.ok(demo);
+  const zh = renderDetail(context("zh"), "deepseek", {
+    ...demo,
+    inferenceGatewayApiKey: "",
+  });
+  assert.match(zh, /data-role="limit-script-guide"/);
+  assert.match(zh, /脚本编写指南/);
+  assert.match(zh, /数据发送到哪里/);
+  assert.match(zh, /resetAt/);
+  assert.match(zh, /Unix 毫秒/);
+  assert.match(zh, /不触发通知/);
+  for (const token of [
+    "async function query(ctx)",
+    "ctx.apiKey",
+    "ctx.baseUrl",
+    "ctx.providerId",
+    "ctx.now",
+    "res.status",
+    "res.ok",
+    "res.headers",
+    "res.text",
+    "res.json()",
+    "used:",
+    "limit:",
+    "remaining:",
+    "unit:",
+    "balance:",
+    "amount:",
+    "currency:",
+    "data.five_hour.used",
+  ]) {
+    assert.ok(zh.includes(token), `指南缺少 ${token}`);
+  }
+
+  const en = renderDetail(context("en"), "deepseek", {
+    ...demo,
+    inferenceGatewayApiKey: "",
+  });
+  assert.match(en, /Script writing guide/);
+  assert.match(en, /Where the result goes/);
+  assert.match(en, /not the browser Response API/);
+  assert.match(en, /Complete generic example/);
+  assert.doesNotMatch(en, /<script>/i);
+});
+
+test("额度配置：查询频率位于启用/超时之后，旧值与单位可见", () => {
+  const demo = DEMO_PROVIDERS.find((provider) => provider.id === "deepseek");
+  assert.ok(demo);
+  const html = renderDetail(
+    context("zh"),
+    "deepseek",
+    { ...demo, inferenceGatewayApiKey: "" },
+    {
+      id: "limit-1",
+      name: "每日额度",
+      providerId: "deepseek",
+      enabled: true,
+      script: "async function query() { return { balance: { amount: 1, currency: \"CNY\" } }; }",
+      timeoutMs: 9000,
+      queryIntervalMinutes: 15,
+    },
+  );
+  assert.match(html, /data-role="limit-query-interval"/);
+  assert.match(html, /data-role="limit-query-interval"[^>]*min="1"[^>]*max="1440"[^>]*value="15"/);
+  const enabled = html.indexOf('data-role="limit-enabled"');
+  const interval = html.indexOf('data-role="limit-query-interval"');
+  assert.ok(enabled >= 0 && interval > enabled, "查询频率应在启用/超时行之后");
+  assert.match(html, /查询频率/);
+  assert.match(html, /通知检查时间/);
+});
+
 test("样式：黑/白主按钮、细分割线、红色删除、粘性保存、无橙色按钮", () => {
   const css = read("ui/renderer/pages/providers.css");
 

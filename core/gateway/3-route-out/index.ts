@@ -6,6 +6,8 @@
  * 健全 502（不向上游发任何字节）。运行期只读路由表，零文件 IO。
  */
 
+import { createHash, randomUUID } from "node:crypto";
+
 import { GatewayError } from "../errors/index.ts";
 import type { Provider } from "../../types.ts";
 
@@ -25,6 +27,7 @@ export interface RouteTarget {
   readonly authScheme: "x-api-key" | "bearer";
   readonly apiKey: string;
   readonly upstreamModel: string;
+  readonly providerHeaders?: Readonly<Record<string, string>>;
 }
 
 /** 路由表：假名 → 目标。构建于启动期，运行期只读。 */
@@ -88,7 +91,7 @@ export function buildRoutes(
   let dropped = 0;
   for (const entry of entries) {
     const provider = resolveProvider(entry.provider);
-    if (provider === null || provider.inferenceGatewayApiKey.trim() === "") {
+    if (provider === null || provider === undefined || provider.inferenceGatewayApiKey.trim() === "") {
       dropped += 1;
       continue;
     }
@@ -98,6 +101,9 @@ export function buildRoutes(
       authScheme: provider.inferenceGatewayAuthScheme,
       apiKey: provider.inferenceGatewayApiKey,
       upstreamModel: entry.upstreamModel,
+      ...(provider.inferenceGatewayHeaders === undefined
+        ? {}
+        : { providerHeaders: provider.inferenceGatewayHeaders }),
     });
   }
   if (dropped > 0) {
@@ -145,12 +151,81 @@ export function planUpstream(
   const url =
     target.baseUrl.replace(/\/+$/, "") + endpoint + normalizeQuery(originalQuery);
 
+  const providerHeaders = resolveProviderHeaders(target.providerHeaders, parsed, incomingHeaders);
   return {
     url,
-    headers: buildUpstreamHeaders(target, incomingHeaders, customHeaders, body.length),
+    headers: buildUpstreamHeaders(
+      target,
+      incomingHeaders,
+      customHeaders,
+      body.length,
+      providerHeaders,
+    ),
     body,
     requestModel: alias,
   };
+}
+
+const SESSION_TOKEN = "{{sessionId}}";
+const PROCESS_SESSION_FALLBACK = randomUUID();
+
+function cleanSessionId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const session = value.trim();
+  if (session.length === 0 || session.length > 256 || /[\x00-\x1f\x7f]/.test(session)) {
+    return undefined;
+  }
+  return session;
+}
+
+/** 通用会话解析；只有供应商显式使用 {{sessionId}} 时才调用。 */
+function sessionIdFor(
+  parsed: Record<string, unknown>,
+  incomingHeaders: IncomingHeaders,
+  targetHeaderName: string,
+): string {
+  const native = cleanSessionId(headerValue(incomingHeaders["x-claude-code-session-id"]));
+  if (native !== undefined) return native;
+  const explicit = cleanSessionId(headerValue(incomingHeaders[targetHeaderName]));
+  if (explicit !== undefined) return explicit;
+
+  for (const key of ["session_id", "sessionId", "conversation_id", "thread_id"]) {
+    const value = cleanSessionId(parsed[key]);
+    if (value !== undefined) return value;
+  }
+  const metadata = parsed.metadata;
+  if (metadata !== null && typeof metadata === "object" && !Array.isArray(metadata)) {
+    for (const key of ["session_id", "sessionId", "conversation_id", "thread_id"]) {
+      const value = cleanSessionId((metadata as Record<string, unknown>)[key]);
+      if (value !== undefined) return value;
+    }
+    const userId = (metadata as Record<string, unknown>).user_id;
+    if (typeof userId === "string" && userId.length > 0) {
+      const match = /_session_([A-Za-z0-9_-]+)/.exec(userId);
+      const fromUserId = cleanSessionId(match?.[1]);
+      if (fromUserId !== undefined) return fromUserId;
+      // 只有账号标识时至少保证同一账号稳定，同时不向上游泄露原始 user_id。
+      return `user-${createHash("sha256").update(userId).digest("hex").slice(0, 32)}`;
+    }
+  }
+  // 没有任何会话信息时，同一次网关进程内稳定；不会随每次请求变化。
+  return `process-${PROCESS_SESSION_FALLBACK}`;
+}
+
+function resolveProviderHeaders(
+  headers: Readonly<Record<string, string>> | undefined,
+  parsed: Record<string, unknown>,
+  incomingHeaders: IncomingHeaders,
+): Readonly<Record<string, string>> | undefined {
+  if (headers === undefined) return undefined;
+  const resolved: Record<string, string> = {};
+  for (const [rawName, value] of Object.entries(headers)) {
+    const name = rawName.toLowerCase();
+    resolved[name] = value.includes(SESSION_TOKEN)
+      ? value.replaceAll(SESSION_TOKEN, sessionIdFor(parsed, incomingHeaders, name))
+      : value;
+  }
+  return resolved;
 }
 
 function normalizeQuery(query: string): string {
@@ -173,6 +248,7 @@ function buildUpstreamHeaders(
   incomingHeaders: IncomingHeaders,
   customHeaders: Record<string, string> | undefined,
   contentLength: number,
+  providerHeaders: Readonly<Record<string, string>> | undefined,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -195,6 +271,14 @@ function buildUpstreamHeaders(
   // sidecar 透传块：原样继续转发，但去重托管头。
   if (customHeaders !== undefined) {
     for (const [rawName, value] of Object.entries(customHeaders)) {
+      const name = rawName.toLowerCase();
+      if (!isManagedHeader(name)) headers[name] = value;
+    }
+  }
+
+  // 供应商级 Header 只作用于当前路由，并覆盖档案级同名项。
+  if (providerHeaders !== undefined) {
+    for (const [rawName, value] of Object.entries(providerHeaders)) {
       const name = rawName.toLowerCase();
       if (!isManagedHeader(name)) headers[name] = value;
     }

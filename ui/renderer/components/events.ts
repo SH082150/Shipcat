@@ -18,6 +18,7 @@ export const SETTINGS_SECTIONS = [
   "privacy",
   "usage",
   "system",
+  "notifications",
   "about",
   "client-info",
 ] as const;

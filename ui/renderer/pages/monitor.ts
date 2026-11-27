@@ -42,7 +42,6 @@ export function renderMonitorPage(context: PageContext): string {
           </div>
           <button type="button" class="monitor-square" data-monitor-action="refresh" aria-label="${escapeHtml(t.t("monitor.refresh"))}" title="${escapeHtml(t.t("monitor.refresh"))}">${iconSvg("refresh", "monitor-icon")}</button>
         </div>
-        <nav class="monitor-tabs" aria-label="${escapeHtml(t.t("monitor.tabs.aria"))}">${tabs}</nav>
       </div>
     </header>
 
@@ -60,7 +59,10 @@ export function renderMonitorPage(context: PageContext): string {
       <div class="monitor-limit-body" data-monitor-limit-body></div>
     </section>
 
-    <h2 class="monitor-section-title">${escapeHtml(t.t("monitor.section.events"))}</h2>
+    <div class="monitor-section-head">
+      <h2 class="monitor-section-title">${escapeHtml(t.t("monitor.section.events"))}</h2>
+      <nav class="monitor-tabs" aria-label="${escapeHtml(t.t("monitor.tabs.aria"))}">${tabs}</nav>
+    </div>
 
     <section class="monitor-block">
       <div class="monitor-summary">

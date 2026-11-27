@@ -387,7 +387,11 @@ export async function queryProfileQuota(
         now,
         fetch: options.fetch ?? safeFetch,
       },
-      { timeoutMs: profile.timeoutMs, fetch: options.fetch ?? safeFetch },
+      {
+        timeoutMs: profile.timeoutMs,
+        // 只有测试显式注入 fetch 才走进程内 VM；生产必须进入可 kill 的子进程。
+        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      },
     );
     return {
       queryId: profile.id,

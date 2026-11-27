@@ -4,7 +4,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -134,6 +134,11 @@ test("额度配置档案：一供应商一个，名称唯一，支持更新", ()
     );
     assert.equal(list({ home }).length, 1);
     assert.equal(getByProvider(provider.id, { home })?.entry.id, created.id);
+    assert.equal(getByProvider(provider.id, { home })?.profile.queryIntervalMinutes, 5);
+    assert.throws(
+      () => update(created.id, { queryIntervalMinutes: 0 }, { home }),
+      /1–1440/,
+    );
 
     assert.throws(
       () => create({ name: "另一个", providerId: provider.id, script: SCRIPT }, { home }),
@@ -144,10 +149,21 @@ test("额度配置档案：一供应商一个，名称唯一，支持更新", ()
       /已存在/,
     );
 
-    update(created.id, { name: "DS 额度", enabled: false }, { home });
+    update(created.id, { name: "DS 额度", enabled: false, queryIntervalMinutes: 15 }, { home });
     const loaded = getByProvider(provider.id, { home });
     assert.equal(loaded?.entry.name, "DS 额度");
     assert.equal(loaded?.profile.enabled, false);
+    assert.equal(loaded?.profile.queryIntervalMinutes, 15);
+    update(created.id, { name: "DS 保留频率" }, { home });
+    assert.equal(getByProvider(provider.id, { home })?.profile.queryIntervalMinutes, 15);
+    assert.throws(() => update(created.id, { queryIntervalMinutes: 1.5 }, { home }), /1–1440/);
+    assert.throws(() => update(created.id, { queryIntervalMinutes: 1441 }, { home }), /1–1440/);
+
+    const file = join(home, ".claudeharbor", "limitprofiles", `${created.id}.json`);
+    const legacy = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    delete legacy.queryIntervalMinutes;
+    writeFileSync(file, JSON.stringify(legacy), "utf8");
+    assert.equal(getByProvider(provider.id, { home })?.profile.queryIntervalMinutes, 5);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -188,6 +204,26 @@ test("额度脚本：端到端执行配置条目", async () => {
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("queryProfileQuota：未注入测试 fetch 时使用生产子进程路径", async () => {
+  const result = await queryProfileQuota(
+    {
+      id: "production",
+      providerId: "provider",
+      script: `async function query(ctx) {
+        return { balance: { amount: ctx.now, currency: "CNY" } };
+      }`,
+      timeoutMs: 4000,
+      enabled: true,
+    },
+    {
+      now: NOW,
+      getProvider: () => ({ baseUrl: "https://api.example.com", apiKey: "not-persisted" }),
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.result?.balance?.amount, NOW);
 });
 
 test("额度脚本：子进程执行，同步死循环会超时被 kill", async () => {

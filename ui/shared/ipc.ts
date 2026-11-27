@@ -26,6 +26,7 @@ export interface ProviderSummary {
 
 export interface ProviderDetail extends ProviderSummary {
   readonly apiKey: string;
+  readonly headers: Readonly<Record<string, string>>;
 }
 
 export interface ProviderInput {
@@ -33,6 +34,7 @@ export interface ProviderInput {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly scheme: ProviderAuthScheme;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface ProviderPatch {
@@ -40,6 +42,7 @@ export interface ProviderPatch {
   readonly baseUrl?: string;
   readonly apiKey?: string;
   readonly scheme?: ProviderAuthScheme;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export type ProfileMode = "standard" | "advanced" | "readOnly";
@@ -254,6 +257,7 @@ export interface LimitProfileSummaryDto {
 export interface LimitProfileDetailDto extends LimitProfileSummaryDto {
   readonly script: string;
   readonly timeoutMs: number;
+  readonly queryIntervalMinutes: number;
 }
 
 export interface LimitProfileInputDto {
@@ -262,6 +266,7 @@ export interface LimitProfileInputDto {
   readonly script: string;
   readonly timeoutMs?: number;
   readonly enabled?: boolean;
+  readonly queryIntervalMinutes?: number;
 }
 
 export interface LimitProfilePatchDto {
@@ -269,6 +274,7 @@ export interface LimitProfilePatchDto {
   readonly script?: string;
   readonly timeoutMs?: number;
   readonly enabled?: boolean;
+  readonly queryIntervalMinutes?: number;
 }
 
 export type LimitWindowKeyDto = "5h" | "7d" | "30d";
@@ -299,6 +305,8 @@ export interface LimitWindowDto {
   readonly key: LimitWindowKeyDto;
   readonly range: { readonly start: number; readonly end: number } | null;
   readonly remote: LimitRemoteDto;
+  /** 由 core 统一计算；无法计算时为 null。 */
+  readonly remainingPercent: number | null;
   readonly local: LimitLocalUsageDto | null;
 }
 
@@ -339,6 +347,20 @@ export interface LimitTestResultDto {
     readonly balance?: LimitBalanceDto;
   };
   readonly error?: string;
+}
+
+export interface NotificationThresholdsDto {
+  readonly reminder: number | null;
+  readonly warning: number | null;
+}
+
+export interface NotificationSettingsDto {
+  readonly enabled: boolean;
+  readonly quota: {
+    readonly remainingPercent: NotificationThresholdsDto;
+    /** 只比较 balance.amount，不换算币种。 */
+    readonly balance: NotificationThresholdsDto;
+  };
 }
 
 /** 用量采集来源（设置页「用量」章节使用）。 */
@@ -411,6 +433,15 @@ export const CHANNELS = {
   },
   limit: {
     view: "claude-harbor:limit:view",
+    changed: "claude-harbor:limit:changed",
+  },
+  notifications: {
+    get: "claude-harbor:notifications:get",
+    save: "claude-harbor:notifications:save",
+    test: "claude-harbor:notifications:test",
+    setLanguage: "claude-harbor:notifications:set-language",
+    navigate: "claude-harbor:notifications:navigate",
+    consumeNavigation: "claude-harbor:notifications:consume-navigation",
   },
   dialog: {
     pickDirectory: "claude-harbor:dialog:pick-directory",
@@ -473,6 +504,15 @@ export interface CoreBridge {
   };
   readonly limit: {
     view(input: LimitViewQueryDto): Promise<AppResult<LimitViewDto>>;
+    onChanged(callback: (profileId: string) => void): () => void;
+  };
+  readonly notifications: {
+    get(): Promise<AppResult<NotificationSettingsDto>>;
+    save(input: NotificationSettingsDto): Promise<AppResult<NotificationSettingsDto>>;
+    test(): Promise<AppResult<void>>;
+    setLanguage(language: "zh" | "en"): Promise<void>;
+    onNavigate(callback: (profileId: string) => void): () => void;
+    consumeNavigation(): Promise<AppResult<string | null>>;
   };
   readonly dialog: {
     pickDirectory(): Promise<AppResult<string | null>>;

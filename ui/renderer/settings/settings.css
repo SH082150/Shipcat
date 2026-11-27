@@ -604,6 +604,23 @@
   outline: none;
 }
 
+.ch-settings-input--number {
+  width: 112px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ch-settings-notification-test {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.ch-settings-notification-test .ch-settings-note {
+  margin: 0;
+}
+
 .ch-settings-avatar-control {
   display: flex;
   align-items: center;

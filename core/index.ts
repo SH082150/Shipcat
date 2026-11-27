@@ -21,6 +21,7 @@ export * as monitor from "./monitor/index.ts";
 export * as quota from "./quota/index.ts";
 export * as persistence from "./persistence/index.ts";
 export * as settings from "./settings/index.ts";
+export * as notifications from "./notifications/index.ts";
 export * as queries from "./queries/index.ts";
 export * as lifecycle from "./lifecycle/index.ts";
 export * as sync from "./sync/index.ts";

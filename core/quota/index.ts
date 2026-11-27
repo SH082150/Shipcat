@@ -24,3 +24,19 @@ export type {
 export { sumQuotaRange } from "./windows.ts";
 export type { QuotaRange } from "./windows.ts";
 export * as script from "./script/index.ts";
+export {
+  createQuotaNotificationState,
+  evaluateQuotaNotifications,
+  normalizeQuotaNotificationState,
+  remainingPercentOf,
+  removeQuotaNotificationProfile,
+} from "./notifications.ts";
+export type {
+  QuotaNotificationEvaluation,
+  QuotaNotificationEvent,
+  QuotaNotificationProfileState,
+  QuotaNotificationRuleState,
+  QuotaNotificationSeverity,
+  QuotaNotificationState,
+  QuotaNotificationTargetState,
+} from "./notifications.ts";

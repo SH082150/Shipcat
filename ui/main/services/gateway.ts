@@ -3,7 +3,7 @@ import type { AdvancedModelEntry, Provider } from "../../../core/types.ts";
 import type { GatewayStatus } from "../../shared/ipc.ts";
 import { ServiceError } from "./errors.ts";
 
-type Handle = { readonly port: number; close(): Promise<void> };
+type Handle = { readonly port: number; reload(): void; close(): Promise<void> };
 
 export class GatewayService {
   private handle: Handle | null = null;
@@ -73,6 +73,10 @@ export class GatewayService {
         "网关启动失败。请检查端口是否被占用，或稍后重试。",
       );
     }
+  }
+
+  reloadProviders(): void {
+    this.handle?.reload();
   }
 
   async stop(): Promise<GatewayStatus> {

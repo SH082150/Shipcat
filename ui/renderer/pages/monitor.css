@@ -55,6 +55,7 @@ html[data-theme="dark"] .page--monitor {
   display: flex;
   align-items: center;
   gap: 8px;
+  transform: translateY(10px);
 }
 
 /* ---- 按钮与搜索：与供应商/档案页同款方块 ---- */
@@ -620,8 +621,17 @@ html[data-theme="dark"] .page--monitor {
 
 /* ---- 额度查询 ---- */
 
-.page--monitor .monitor-section-title {
+.page--monitor .monitor-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
   margin: 0 0 12px;
+}
+
+.page--monitor .monitor-section-title {
+  margin: 0;
   color: var(--monitor-fg);
   font-size: 14px;
   font-weight: 600;

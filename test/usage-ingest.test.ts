@@ -13,7 +13,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 
-import { loadSettings } from "../core/settings/index.ts";
+import { defaultNotificationSettings, loadSettings } from "../core/settings/index.ts";
 import type { Settings } from "../core/settings/index.ts";
 import { UsageIngestService } from "../core/usage/ingest/service.ts";
 import type { SyncSummary } from "../core/usage/ingest/types.ts";
@@ -78,6 +78,7 @@ function settingsFor(root: string | null): Settings {
     usage: {
       sources: [{ id: "claude-desktop", kind: "claude-desktop", root, enabled: true }],
     },
+    notifications: defaultNotificationSettings(),
   };
 }
 
@@ -275,6 +276,7 @@ test("用量入库：两个来源指向同一文件只产生一条事件、两�
           { id: "source-b", kind: "claude-desktop", root: fx.claudeRoot, enabled: true },
         ],
       },
+      notifications: defaultNotificationSettings(),
     };
     const service = createService(fx.home, settings);
     const summary = await service.syncNow();

@@ -128,6 +128,15 @@ export const limitProfilesApi = {
 
 export const limitApi = {
   view: (input: LimitViewQueryDto): Promise<LimitViewDto> => unwrap(bridge().limit.view(input)),
+  onChanged: (callback: (profileId: string) => void): (() => void) =>
+    bridge().limit.onChanged(callback),
+};
+
+export const notificationsApi = {
+  onNavigate: (callback: (profileId: string) => void): (() => void) =>
+    bridge().notifications.onNavigate(callback),
+  consumeNavigation: (): Promise<string | null> =>
+    unwrap(bridge().notifications.consumeNavigation()),
 };
 
 export const overviewApi = { get: (): Promise<OverviewData> => unwrap(bridge().overview.get()) };

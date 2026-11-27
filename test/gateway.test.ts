@@ -44,7 +44,7 @@ type StartGatewayFn = (opts: {
   readonly entries: readonly AdvancedModelEntry[];
   readonly resolveProvider: (providerId: string) => Provider | undefined;
   readonly customHeaders?: Record<string, string>;
-}) => Promise<{ readonly port: number; close(): unknown }>;
+}) => Promise<{ readonly port: number; reload(): unknown; close(): unknown }>;
 
   /** core/gateway/0-server 未导出 startGateway 时为 undefined。 */
 let startGateway: StartGatewayFn | undefined;
@@ -368,6 +368,56 @@ test("② model 改写：假名→deepseek-chat、其余字段不动、?beta=tru
   assert.equal(rec.headers["x-harbor-pass"], "yes");
   assert.equal(rec.headers["content-type"], "application/json");
   assert.equal(Number(rec.headers["content-length"]), rec.body.length);
+});
+
+test("供应商 Header 端到端：真实上游收到动态会话，reload 后立即使用新配置", async (t) => {
+  const sg = needGateway(t);
+  const upstream = await startUpstream((_rec, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ id: "msg_headers", type: "message", model: "deepseek-chat" }));
+  });
+  let providerHeaders: Record<string, string> = {
+    "x-conversation": "{{sessionId}}",
+    "x-provider-version": "one",
+  };
+  const gw = await sg({
+    port: 0,
+    token: TOKEN,
+    entries: [ENTRIES[0]!],
+    resolveProvider: () => ({
+      version: 1,
+      inferenceGatewayBaseUrl: upstream.url,
+      inferenceGatewayApiKey: "sk-test",
+      inferenceGatewayAuthScheme: "x-api-key",
+      inferenceGatewayHeaders: providerHeaders,
+    }),
+  });
+  t.after(async () => {
+    await Promise.resolve(gw.close());
+    await closeUpstream(upstream);
+  });
+
+  const first = await rawRequest(gw.port, {
+    method: "POST",
+    path: "/v1/messages",
+    headers: { ...AUTH_HEADERS, "x-claude-code-session-id": "cc-native-session" },
+    body: JSON.stringify(chatBody()),
+  });
+  assert.equal(first.status, 200);
+  assert.equal(upstream.requests[0]?.headers["x-conversation"], "cc-native-session");
+  assert.equal(upstream.requests[0]?.headers["x-provider-version"], "one");
+
+  providerHeaders = { "x-conversation": "{{sessionId}}", "x-provider-version": "two" };
+  gw.reload();
+  const second = await rawRequest(gw.port, {
+    method: "POST",
+    path: "/v1/messages",
+    headers: AUTH_HEADERS,
+    body: JSON.stringify(chatBody({ session_id: "metadata-fallback-session" })),
+  });
+  assert.equal(second.status, 200);
+  assert.equal(upstream.requests[1]?.headers["x-conversation"], "metadata-fallback-session");
+  assert.equal(upstream.requests[1]?.headers["x-provider-version"], "two");
 });
 
 // ---------- ③ 非流式：模型回写 + 头透传 ----------
@@ -766,6 +816,41 @@ test("⑬ GET /health：免鉴权 200，routes = 路由表有效路由数", asyn
   assert.equal(body.status, "ok");
   // ENTRIES 共 3 条，其中 p-nokey 的 key 为空被构建跳过：有效路由 2 条。
   assert.equal(body.routes, 2);
+});
+
+test("reload：供应商更新后不重开端口即可重建路由快照", async (t) => {
+  const start = needGateway(t);
+  let current: Provider | undefined = {
+    version: 1,
+    inferenceGatewayBaseUrl: "https://example.com/anthropic",
+    inferenceGatewayApiKey: "sk-test",
+    inferenceGatewayAuthScheme: "x-api-key",
+    inferenceGatewayHeaders: { "x-session": "{{sessionId}}" },
+  };
+  const handle = await start({
+    port: 0,
+    token: "tok",
+    entries: [{ name: "claude-reload", provider: "provider", upstreamModel: "model" }],
+    resolveProvider: () => current,
+  });
+  t.after(() => handle.close());
+
+  const routes = async (): Promise<number> => {
+    const response = await rawRequest(handle.port, { method: "GET", path: "/health" });
+    return (JSON.parse(response.body.toString("utf8")) as { routes: number }).routes;
+  };
+  assert.equal(await routes(), 1);
+  current = undefined;
+  handle.reload();
+  assert.equal(await routes(), 0);
+  current = {
+    version: 1,
+    inferenceGatewayBaseUrl: "https://example.com/anthropic",
+    inferenceGatewayApiKey: "sk-new",
+    inferenceGatewayAuthScheme: "bearer",
+  };
+  handle.reload();
+  assert.equal(await routes(), 1);
 });
 
 // ---------- scripts/gateway-run.ts 可测面 ----------

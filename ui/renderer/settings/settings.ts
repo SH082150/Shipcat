@@ -11,10 +11,11 @@
  */
 
 import type { ClientInfo } from "../components/events.ts";
+import type { NotificationSettingsDto } from "../../shared/ipc.ts";
 import { iconSvg } from "../components/icons.ts";
 import { createAvatarCropModal } from "./avatar-crop.ts";
 
-export const SETTINGS_SECTIONS = ["general", "privacy", "usage", "system", "about"] as const;
+export const SETTINGS_SECTIONS = ["general", "privacy", "usage", "system", "notifications", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number] | "client-info";
 
 export type SettingsTheme = "light" | "dark" | "system";
@@ -82,6 +83,12 @@ export interface SettingsModalOptions {
   onSaveUsageTimezone?: (
     timezone: string,
   ) => Promise<{ ok: boolean; value?: string; error?: string }>;
+  /** 全局通知配置；每项修改即时保存。 */
+  notificationSettings?: NotificationSettingsDto;
+  onSaveNotificationSettings?: (
+    settings: NotificationSettingsDto,
+  ) => Promise<{ ok: boolean; value?: NotificationSettingsDto; error?: string }>;
+  onTestNotification?: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 interface SettingsCopy {
@@ -139,6 +146,23 @@ interface SettingsCopy {
   readonly backgroundHint: string;
   readonly hideDockTitle: (isMac: boolean) => string;
   readonly hideDockHint: (isMac: boolean) => string;
+  readonly notificationsQuotaTitle: string;
+  readonly notificationsQuotaHint: string;
+  readonly notificationsEnabledTitle: string;
+  readonly notificationsEnabledHint: string;
+  readonly notificationsRemainingTitle: string;
+  readonly notificationsBalanceTitle: string;
+  readonly notificationsBalanceHint: string;
+  readonly notificationsReminder: string;
+  readonly notificationsWarning: string;
+  readonly notificationsPercentHint: string;
+  readonly notificationsBalanceRowHint: string;
+  readonly notificationsTest: string;
+  readonly notificationsTesting: string;
+  readonly notificationsTestSuccess: string;
+  readonly notificationsOrderError: string;
+  readonly notificationsNumberError: string;
+  readonly notificationsSaveError: string;
   readonly aboutTitle: string;
   readonly aboutHint: string;
   readonly appNameLabel: string;
@@ -154,8 +178,8 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
   zh: {
     title: "设置",
     navLabel: "设置导航",
-    menu: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", about: "关于" },
-    sectionTitles: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", about: "关于", "client-info": "关于" },
+    menu: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于" },
+    sectionTitles: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于", "client-info": "关于" },
     closeLabel: "关闭设置",
     appearanceTitle: "外观",
     appearanceHint: "调整 Shipcat 的外观，让它更适合你的工作环境。",
@@ -210,6 +234,23 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
       isMac
         ? "开启后应用只在菜单栏显示，关闭窗口时继续运行。"
         : "开启后应用只在托盘显示，关闭窗口时继续运行。",
+    notificationsQuotaTitle: "额度",
+    notificationsQuotaHint: "按供应商详情中各查询配置的频率检查；只有新查询结果会触发规则。",
+    notificationsEnabledTitle: "启用通知",
+    notificationsEnabledHint: "关闭后停止所有自动额度通知。测试通知只在你点击按钮时发送。",
+    notificationsRemainingTitle: "剩余比例",
+    notificationsBalanceTitle: "余额",
+    notificationsBalanceHint: "只比较脚本返回的 balance.amount 数值，不换算币种；通知会显示脚本返回的 currency。",
+    notificationsReminder: "提醒",
+    notificationsWarning: "警告",
+    notificationsPercentHint: "剩余百分比达到或低于此值时通知；留空关闭此规则。",
+    notificationsBalanceRowHint: "余额达到或低于此数值时通知；留空关闭此规则。警告值必须低于提醒值。",
+    notificationsTest: "发送测试通知",
+    notificationsTesting: "正在发送…",
+    notificationsTestSuccess: "测试通知已发送。",
+    notificationsOrderError: "同一类的警告阈值必须低于提醒阈值。",
+    notificationsNumberError: "百分比应在 0–100 之间；余额阈值必须是非负数字。",
+    notificationsSaveError: "通知设置保存失败。",
     aboutTitle: "关于 Shipcat",
     aboutHint: "运行在这台设备上的 Shipcat 客户端信息。",
     appNameLabel: "应用名",
@@ -223,12 +264,13 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
   en: {
     title: "Settings",
     navLabel: "Settings navigation",
-    menu: { general: "General", privacy: "Privacy", usage: "Usage", system: "System", about: "About" },
+    menu: { general: "General", privacy: "Privacy", usage: "Usage", system: "System", notifications: "Notifications", about: "About" },
     sectionTitles: {
       general: "General",
       privacy: "Privacy",
       usage: "Usage",
       system: "System",
+      notifications: "Notifications",
       about: "About",
       "client-info": "About",
     },
@@ -290,6 +332,23 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
       isMac
         ? "When enabled, Shipcat appears only in the menu bar and keeps running after the window closes."
         : "When enabled, Shipcat appears only in the system tray and keeps running after the window closes.",
+    notificationsQuotaTitle: "Quota",
+    notificationsQuotaHint: "Checks follow each saved query's frequency in provider details. Only fresh results trigger rules.",
+    notificationsEnabledTitle: "Enable notifications",
+    notificationsEnabledHint: "Turn off all automatic quota notifications. Test notifications are sent only when you click the button.",
+    notificationsRemainingTitle: "Remaining percentage",
+    notificationsBalanceTitle: "Balance",
+    notificationsBalanceHint: "Compares balance.amount directly without currency conversion. Notifications include the script's currency.",
+    notificationsReminder: "Reminder",
+    notificationsWarning: "Warning",
+    notificationsPercentHint: "Notify at or below this remaining percentage. Leave blank to disable this rule.",
+    notificationsBalanceRowHint: "Notify at or below this balance amount. Leave blank to disable. Warning must be lower than reminder.",
+    notificationsTest: "Send test notification",
+    notificationsTesting: "Sending…",
+    notificationsTestSuccess: "Test notification sent.",
+    notificationsOrderError: "A warning threshold must be lower than its reminder threshold.",
+    notificationsNumberError: "Percentages must be 0–100; balance thresholds must be non-negative numbers.",
+    notificationsSaveError: "Could not save notification settings.",
     aboutTitle: "About Shipcat",
     aboutHint: "Shipcat client information on this device.",
     appNameLabel: "App",
@@ -466,7 +525,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     role: string,
     label: string,
     checked: boolean,
-    onChange?: (value: boolean) => void,
+    onChange?: (value: boolean) => void | Promise<void | boolean>,
   ): HTMLButtonElement => {
     const button = create("button", "ch-settings-switch");
     button.type = "button";
@@ -482,7 +541,15 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     button.addEventListener("click", () => {
       on = !on;
       sync();
-      onChange?.(on);
+      const result = onChange?.(on);
+      if (result instanceof Promise) {
+        void result.then((final) => {
+          if (typeof final === "boolean") {
+            on = final;
+            sync();
+          }
+        });
+      }
     });
     return button;
   };
@@ -962,6 +1029,197 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     createSwitch("hide-dock", hideDockTitle, options.hideDock === true, options.onHideDockChange),
   );
 
+  const notificationPane = createPane("pane-notifications");
+  const notificationQuota = createSection(notificationPane, "notification-quota-section");
+  createSectionHead(notificationQuota, copy.notificationsQuotaTitle, copy.notificationsQuotaHint);
+  let notificationSettings: NotificationSettingsDto = options.notificationSettings ?? {
+    enabled: false,
+    quota: {
+      remainingPercent: { reminder: 20, warning: 10 },
+      balance: { reminder: 20, warning: 10 },
+    },
+  };
+  const notificationError = create("p", "ch-settings-error");
+  notificationError.setAttribute("data-role", "notification-error");
+  notificationError.hidden = true;
+
+  const saveNotifications = async (next: NotificationSettingsDto): Promise<boolean> => {
+    if (options.onSaveNotificationSettings === undefined) {
+      notificationSettings = next;
+      notificationError.hidden = true;
+      return true;
+    }
+    try {
+      const result = await options.onSaveNotificationSettings(next);
+      if (!result.ok) {
+        notificationError.textContent = result.error ?? copy.notificationsSaveError;
+        notificationError.hidden = false;
+        return false;
+      }
+      notificationSettings = result.value ?? next;
+      notificationError.hidden = true;
+      return true;
+    } catch {
+      notificationError.textContent = copy.notificationsSaveError;
+      notificationError.hidden = false;
+      return false;
+    }
+  };
+
+  const enabledRow = createRow(
+    notificationQuota,
+    copy.notificationsEnabledTitle,
+    copy.notificationsEnabledHint,
+    "notifications-enabled-row",
+  );
+  enabledRow.control.appendChild(
+    createSwitch(
+      "notifications-enabled",
+      copy.notificationsEnabledTitle,
+      notificationSettings.enabled,
+      async (enabled) => {
+        const previous = notificationSettings.enabled;
+        const saved = await saveNotifications({ ...notificationSettings, enabled });
+        return saved ? enabled : previous;
+      },
+    ),
+  );
+
+  const thresholdInputs = new Map<string, HTMLInputElement>();
+  const readThreshold = (key: string): number | null => {
+    const raw = thresholdInputs.get(key)?.value.trim() ?? "";
+    return raw === "" ? null : Number(raw);
+  };
+  const validThreshold = (value: number | null, maximum?: number): boolean =>
+    value === null ||
+    (Number.isFinite(value) && value >= 0 && (maximum === undefined || value <= maximum));
+
+  const saveThresholds = async (): Promise<boolean> => {
+    const remainingPercent = {
+      reminder: readThreshold("remainingPercent-reminder"),
+      warning: readThreshold("remainingPercent-warning"),
+    };
+    const balance = {
+      reminder: readThreshold("balance-reminder"),
+      warning: readThreshold("balance-warning"),
+    };
+    const validNumbers =
+      validThreshold(remainingPercent.reminder, 100) &&
+      validThreshold(remainingPercent.warning, 100) &&
+      validThreshold(balance.reminder) &&
+      validThreshold(balance.warning);
+    const validOrder =
+      !(
+        remainingPercent.reminder !== null &&
+        remainingPercent.warning !== null &&
+        remainingPercent.warning >= remainingPercent.reminder
+      ) &&
+      !(balance.reminder !== null && balance.warning !== null && balance.warning >= balance.reminder);
+    if (!validNumbers || !validOrder) {
+      notificationError.textContent = validNumbers
+        ? copy.notificationsOrderError
+        : copy.notificationsNumberError;
+      notificationError.hidden = false;
+      return false;
+    }
+    const saved = await saveNotifications({
+      ...notificationSettings,
+      quota: { remainingPercent, balance },
+    });
+    if (saved) {
+      for (const [key, input] of thresholdInputs) {
+        const [kind, severity] = key.split("-") as ["remainingPercent" | "balance", "reminder" | "warning"];
+        input.value = notificationSettings.quota[kind][severity]?.toString() ?? "";
+        input.removeAttribute("aria-invalid");
+      }
+    }
+    return saved;
+  };
+
+  const addThresholdRow = (
+    kind: "remainingPercent" | "balance",
+    severity: "reminder" | "warning",
+    title: string,
+    hint: string,
+    maximum?: number,
+  ): void => {
+    const row = createRow(notificationQuota, title, hint, `notification-${kind}-${severity}-row`);
+    const input = create("input", "ch-settings-input ch-settings-input--number");
+    input.type = "number";
+    input.setAttribute("data-role", `notification-${kind}-${severity}`);
+    input.setAttribute("aria-label", title);
+    input.min = "0";
+    if (maximum !== undefined) input.max = String(maximum);
+    input.step = kind === "balance" ? "0.01" : "0.1";
+    input.value = notificationSettings.quota[kind][severity]?.toString() ?? "";
+    input.addEventListener("change", () => {
+      void saveThresholds();
+    });
+    thresholdInputs.set(`${kind}-${severity}`, input);
+    row.control.appendChild(input);
+  };
+
+  addThresholdRow(
+    "remainingPercent",
+    "reminder",
+    `${copy.notificationsRemainingTitle} ${copy.notificationsReminder}`,
+    copy.notificationsPercentHint,
+    100,
+  );
+  addThresholdRow(
+    "remainingPercent",
+    "warning",
+    `${copy.notificationsRemainingTitle} ${copy.notificationsWarning}`,
+    copy.notificationsPercentHint,
+    100,
+  );
+  const balanceNote = create("p", "ch-settings-note");
+  balanceNote.textContent = copy.notificationsBalanceHint;
+  notificationQuota.appendChild(balanceNote);
+  addThresholdRow(
+    "balance",
+    "reminder",
+    `${copy.notificationsBalanceTitle} ${copy.notificationsReminder}`,
+    copy.notificationsBalanceRowHint,
+  );
+  addThresholdRow(
+    "balance",
+    "warning",
+    `${copy.notificationsBalanceTitle} ${copy.notificationsWarning}`,
+    copy.notificationsBalanceRowHint,
+  );
+  notificationQuota.appendChild(notificationError);
+
+  const testNotificationRow = create("div", "ch-settings-notification-test");
+  const testNotificationButton = create("button", "ch-settings-source-btn");
+  testNotificationButton.type = "button";
+  testNotificationButton.setAttribute("data-role", "notification-test");
+  testNotificationButton.textContent = copy.notificationsTest;
+  const testNotificationStatus = create("p", "ch-settings-note");
+  testNotificationStatus.setAttribute("data-role", "notification-test-result");
+  testNotificationRow.append(testNotificationButton, testNotificationStatus);
+  notificationQuota.appendChild(testNotificationRow);
+  testNotificationButton.addEventListener("click", () => {
+    void (async () => {
+      testNotificationButton.disabled = true;
+      testNotificationButton.textContent = copy.notificationsTesting;
+      testNotificationStatus.textContent = "";
+      try {
+        const result = options.onTestNotification
+          ? await options.onTestNotification()
+          : { ok: false, error: copy.notificationsSaveError };
+        testNotificationStatus.textContent = result.ok
+          ? copy.notificationsTestSuccess
+          : (result.error ?? copy.notificationsSaveError);
+      } catch {
+        testNotificationStatus.textContent = copy.notificationsSaveError;
+      } finally {
+        testNotificationButton.disabled = false;
+        testNotificationButton.textContent = copy.notificationsTest;
+      }
+    })();
+  });
+
   const clientPane = createPane("pane-about");
   const clientGroup = createSection(clientPane);
   clientGroup.setAttribute("aria-labelledby", clientHeadId);
@@ -1004,6 +1262,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     ["privacy", privacyPane],
     ["usage", usagePane],
     ["system", systemPane],
+    ["notifications", notificationPane],
     ["about", clientPane],
   ]);
 

@@ -142,6 +142,100 @@ test("customHeaders 透传且去重托管头与 hop-by-hop", () => {
   assert.equal(plan.headers["transfer-encoding"], undefined);
 });
 
+test("供应商级 Header：仅当前路由生效、覆盖档案同名项且不能覆盖托管头", () => {
+  const table = buildRoutes(
+    [{ name: "claude-sonnet-main", provider: "u-header", upstreamModel: "upstream" }],
+    () =>
+      makeProvider({
+        inferenceGatewayHeaders: {
+          "X-Static": "provider",
+          "X-Session": "prefix-{{sessionId}}",
+          "Authorization": "must-not-override",
+          "X-API-Key": "must-not-override",
+        },
+      }),
+  );
+  const plan = planUpstream(
+    table,
+    msg(BASE_BODY),
+    { "x-claude-code-session-id": "cc-session-1" },
+    "/v1/messages",
+    "",
+    { "x-static": "profile", "x-profile-only": "kept" },
+  );
+  assert.equal(plan.headers["x-static"], "provider");
+  assert.equal(plan.headers["x-session"], "prefix-cc-session-1");
+  assert.equal(plan.headers["x-profile-only"], "kept");
+  assert.equal(plan.headers["authorization"], undefined);
+  assert.equal(plan.headers["x-api-key"], "sk-deepseek-xxxxxxxx");
+
+  const other = planUpstream(makeTable(), msg(BASE_BODY), {}, "/v1/messages", "");
+  assert.equal(other.headers["x-static"], undefined);
+  assert.equal(other.headers["x-session"], undefined);
+});
+
+test("通用 sessionId：显式头、会话字段与 metadata.user_id 依次解析", () => {
+  const table = buildRoutes(
+    [{ name: "claude-sonnet-main", provider: "u-session", upstreamModel: "upstream" }],
+    () => makeProvider({ inferenceGatewayHeaders: { "x-conversation": "{{sessionId}}" } }),
+  );
+  const explicit = planUpstream(
+    table,
+    msg(BASE_BODY),
+    { "x-conversation": "client-conversation" },
+    "/v1/messages",
+    "",
+  );
+  assert.equal(explicit.headers["x-conversation"], "client-conversation");
+
+  const topLevel = planUpstream(
+    table,
+    msg({ ...BASE_BODY, session_id: "body-session" }),
+    {},
+    "/v1/messages",
+    "",
+  );
+  assert.equal(topLevel.headers["x-conversation"], "body-session");
+
+  const fromMetadata = planUpstream(
+    table,
+    msg({
+      ...BASE_BODY,
+      metadata: {
+        user_id: "user_account__session_123e4567-e89b-12d3-a456-426614174000",
+      },
+    }),
+    {},
+    "/v1/messages",
+    "",
+  );
+  assert.equal(
+    fromMetadata.headers["x-conversation"],
+    "123e4567-e89b-12d3-a456-426614174000",
+  );
+});
+
+test("通用 sessionId：没有任何会话信息时进程内稳定，账号标识不原样泄露", () => {
+  const table = buildRoutes(
+    [{ name: "claude-sonnet-main", provider: "u-session", upstreamModel: "upstream" }],
+    () => makeProvider({ inferenceGatewayHeaders: { "x-conversation": "{{sessionId}}" } }),
+  );
+  const first = planUpstream(table, msg(BASE_BODY), {}, "/v1/messages", "");
+  const second = planUpstream(table, msg(BASE_BODY), {}, "/v1/messages", "");
+  assert.match(first.headers["x-conversation"] ?? "", /^process-[0-9a-f-]{36}$/);
+  assert.equal(second.headers["x-conversation"], first.headers["x-conversation"]);
+
+  const account = planUpstream(
+    table,
+    msg({ ...BASE_BODY, metadata: { user_id: "private-account-id" } }),
+    {},
+    "/v1/messages",
+    "",
+  );
+  assert.match(account.headers["x-conversation"] ?? "", /^user-[0-9a-f]{32}$/);
+  assert.doesNotMatch(account.headers["x-conversation"] ?? "", /private-account-id/);
+});
+
 test("anthropic-version 缺省补 2023-06-01，anthropic-beta 有则透传", () => {
   const defaulted = planUpstream(makeTable(), msg(BASE_BODY), {}, "/v1/messages", "");
   assert.equal(defaulted.headers["anthropic-version"], "2023-06-01");

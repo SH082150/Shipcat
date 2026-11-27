@@ -5,6 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { openDatabase } from "../core/persistence/index.ts";
+import { defaultSettings } from "../core/settings/index.ts";
+import type { Settings } from "../core/settings/index.ts";
 import { getUsageView } from "../core/queries/usage.ts";
 import type { UsageViewQuery } from "../core/queries/usage.ts";
 import { UsageIngestService } from "../core/usage/ingest/service.ts";
@@ -56,12 +58,9 @@ function line(
   });
 }
 
-function settings(): {
-  version: 1;
-  usage: { sources: { id: string; kind: string; root: null; enabled: boolean }[] };
-} {
+function settings(): Settings {
   return {
-    version: 1,
+    ...defaultSettings(),
     usage: {
       sources: [{ id: "claude-desktop", kind: "claude-desktop", root: null, enabled: true }],
     },

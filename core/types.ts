@@ -22,6 +22,8 @@ export interface Provider {
   readonly inferenceGatewayApiKey: string;
   /** 认证方式：x-api-key 或 bearer。与 Desktop 同键名。 */
   readonly inferenceGatewayAuthScheme: "x-api-key" | "bearer";
+  /** 该供应商专用的附加请求头；值可使用通用 {{sessionId}} 占位符。 */
+  readonly inferenceGatewayHeaders?: Readonly<Record<string, string>>;
 }
 
 /**

@@ -5,6 +5,15 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
 import type { Tray } from "electron";
 import { registerCoreIpc } from "./ipc.ts";
 import { GatewayService } from "./services/gateway.ts";
+import { LimitService } from "./services/limit.ts";
+import { NotificationService } from "./services/notifications.ts";
+import { run, ServiceError } from "./services/errors.ts";
+import {
+  loadSettings,
+  normalizeSettings,
+  saveSettings,
+} from "../../core/settings/index.ts";
+import { CHANNELS } from "../shared/ipc.ts";
 import { loadPreferences, savePreferences } from "./services/preferences.ts";
 import { createTray } from "./services/tray.ts";
 import { createUsageService } from "./services/usage.ts";
@@ -52,6 +61,9 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let usageService: UsageService | null = null;
 let monitorService: MonitorService | null = null;
+let limitService: LimitService | null = null;
+let notificationService: NotificationService | null = null;
+let pendingLimitProfileId: string | null = null;
 let backgroundMode = false;
 let hideDockMode = false;
 let isQuitting = false;
@@ -233,6 +245,37 @@ ipcMain.handle(SYSTEM_CHANNELS.setHideDock, async (_event, value: unknown) => {
   return hideDockMode;
 });
 
+ipcMain.handle(CHANNELS.notifications.get, () => run(() => loadSettings().notifications));
+
+ipcMain.handle(CHANNELS.notifications.save, (_event, input: unknown) =>
+  run(() => {
+    const current = loadSettings();
+    const notifications = normalizeSettings({ ...current, notifications: input }).notifications;
+    return saveSettings({ ...current, notifications }).notifications;
+  }),
+);
+
+ipcMain.handle(CHANNELS.notifications.test, () =>
+  run(() => {
+    if (notificationService === null) {
+      throw new ServiceError("UNAVAILABLE", "通知服务尚未就绪。");
+    }
+    notificationService.sendTest();
+  }),
+);
+
+ipcMain.handle(CHANNELS.notifications.setLanguage, (_event, value: unknown) => {
+  if (value === "zh" || value === "en") notificationService?.setLanguage(value);
+});
+
+ipcMain.handle(CHANNELS.notifications.consumeNavigation, () =>
+  run(() => {
+    const profileId = pendingLimitProfileId;
+    pendingLimitProfileId = null;
+    return profileId;
+  }),
+);
+
 ipcMain.handle(WEATHER_CHANNEL, async () => {
   if (weatherCache && Date.now() - weatherCache.at < 10 * 60_000) return weatherCache.value;
   try {
@@ -296,7 +339,27 @@ app.whenReady().then(async () => {
     console.error("Failed to create monitor service:", error);
     monitorService = null;
   }
-  registerCoreIpc(gateway, usageService, monitorService);
+  notificationService = new NotificationService((profileId) => {
+    pendingLimitProfileId = profileId;
+    showMainWindow();
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+        window.webContents.send(CHANNELS.notifications.navigate, profileId);
+      }
+    }
+  });
+  limitService = new LimitService({
+    onFresh: (event) => notificationService?.handleFresh(event),
+    onChanged: (profileId) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.send(CHANNELS.limit.changed, profileId);
+        }
+      }
+    },
+  });
+  registerCoreIpc(gateway, usageService, monitorService, limitService);
+  limitService.start();
   if (monitorService !== null) {
     const service = monitorService;
     void service.start().catch((error) => {
@@ -334,6 +397,10 @@ app.on("before-quit", () => {
   usageService = null;
   monitorService?.dispose();
   monitorService = null;
+  limitService?.dispose();
+  limitService = null;
+  notificationService = null;
+  pendingLimitProfileId = null;
 });
 
 app.on("window-all-closed", () => {

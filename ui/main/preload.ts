@@ -115,6 +115,10 @@ contextBridge.exposeInMainWorld("claudeHarbor", {
   },
   limit: {
     view: (input: unknown) => invoke(CHANNELS.limit.view, input),
+    onChanged(callback: (profileId: unknown) => void) {
+      if (typeof callback !== "function") throw new TypeError("onChanged expects a function");
+      return subscribe(CHANNELS.limit.changed, callback);
+    },
   },
   monitor: {
     query: (input: unknown) => invoke(CHANNELS.monitor.query, input),
@@ -123,6 +127,17 @@ contextBridge.exposeInMainWorld("claudeHarbor", {
       if (typeof callback !== "function") throw new TypeError("onRecord expects a function");
       return subscribe(CHANNELS.monitor.record, callback);
     },
+  },
+  notifications: {
+    get: () => invoke(CHANNELS.notifications.get),
+    save: (input: unknown) => invoke(CHANNELS.notifications.save, input),
+    test: () => invoke(CHANNELS.notifications.test),
+    setLanguage: (language: string) => invoke(CHANNELS.notifications.setLanguage, language),
+    onNavigate(callback: (profileId: unknown) => void) {
+      if (typeof callback !== "function") throw new TypeError("onNavigate expects a function");
+      return subscribe(CHANNELS.notifications.navigate, callback);
+    },
+    consumeNavigation: () => invoke(CHANNELS.notifications.consumeNavigation),
   },
   dialog: {
     pickDirectory: () => invoke(CHANNELS.dialog.pickDirectory),

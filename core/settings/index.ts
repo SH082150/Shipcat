@@ -21,11 +21,28 @@ export interface SettingsSource {
   readonly enabled: boolean;
 }
 
+export interface QuotaNotificationThresholds {
+  readonly reminder: number | null;
+  readonly warning: number | null;
+}
+
+export interface QuotaNotificationSettings {
+  readonly remainingPercent: QuotaNotificationThresholds;
+  /** 余额只比较 amount 数值，不做币种换算。 */
+  readonly balance: QuotaNotificationThresholds;
+}
+
+export interface NotificationSettings {
+  readonly enabled: boolean;
+  readonly quota: QuotaNotificationSettings;
+}
+
 export interface Settings {
   readonly version: 1;
   readonly usage: {
     readonly sources: readonly SettingsSource[];
   };
+  readonly notifications: NotificationSettings;
 }
 
 export const DEFAULT_SOURCE: SettingsSource = {
@@ -35,10 +52,21 @@ export const DEFAULT_SOURCE: SettingsSource = {
   enabled: true,
 };
 
+export function defaultNotificationSettings(): NotificationSettings {
+  return {
+    enabled: false,
+    quota: {
+      remainingPercent: { reminder: 20, warning: 10 },
+      balance: { reminder: 20, warning: 10 },
+    },
+  };
+}
+
 export function defaultSettings(): Settings {
   return {
     version: 1,
     usage: { sources: [{ ...DEFAULT_SOURCE }] },
+    notifications: defaultNotificationSettings(),
   };
 }
 
@@ -65,14 +93,60 @@ function normalizeSource(value: unknown): SettingsSource | null {
   };
 }
 
-/** 把任意 JSON 归一成合法配置；结构不可用时返回默认值。 */
-export function normalizeSettings(value: unknown): Settings {
-  if (value === null || typeof value !== "object") return defaultSettings();
+function normalizeThreshold(
+  value: unknown,
+  fallback: number | null,
+  maximum?: number,
+): number | null {
+  if (value === null) return null;
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return fallback;
+  if (maximum !== undefined && value > maximum) return fallback;
+  return value;
+}
+
+function normalizeThresholdPair(
+  value: unknown,
+  fallback: QuotaNotificationThresholds,
+  maximum?: number,
+): QuotaNotificationThresholds {
+  const raw =
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const reminder = normalizeThreshold(raw.reminder, fallback.reminder, maximum);
+  let warning = normalizeThreshold(raw.warning, fallback.warning, maximum);
+  // 不擅自改写用户输入：非法的较低级组合只禁用警告，保留提醒规则。
+  if (reminder !== null && warning !== null && warning >= reminder) warning = null;
+  return { reminder, warning };
+}
+
+function normalizeNotifications(value: unknown): NotificationSettings {
+  const defaults = defaultNotificationSettings();
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return defaults;
   const raw = value as Record<string, unknown>;
-  const usage = raw.usage;
-  if (usage === null || typeof usage !== "object") return defaultSettings();
-  const rawSources = (usage as Record<string, unknown>).sources;
-  if (!Array.isArray(rawSources)) return defaultSettings();
+  const quota =
+    raw.quota !== null && typeof raw.quota === "object" && !Array.isArray(raw.quota)
+      ? (raw.quota as Record<string, unknown>)
+      : {};
+  return {
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : defaults.enabled,
+    quota: {
+      remainingPercent: normalizeThresholdPair(
+        quota.remainingPercent,
+        defaults.quota.remainingPercent,
+        100,
+      ),
+      balance: normalizeThresholdPair(quota.balance, defaults.quota.balance),
+    },
+  };
+}
+
+function normalizeUsage(value: unknown): Settings["usage"] {
+  const fallback = defaultSettings().usage;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return fallback;
+  const rawSources = (value as Record<string, unknown>).sources;
+  if (!Array.isArray(rawSources)) return fallback;
 
   const seen = new Set<string>();
   const sources: SettingsSource[] = [];
@@ -83,7 +157,20 @@ export function normalizeSettings(value: unknown): Settings {
     sources.push(source);
   }
   // 空数组是合法状态：用户可以把所有来源都删掉，停止采集。
-  return { version: 1, usage: { sources } };
+  return { sources };
+}
+
+/** 把任意 JSON 归一成合法配置；各章节独立回落，互不擦除。 */
+export function normalizeSettings(value: unknown): Settings {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return defaultSettings();
+  }
+  const raw = value as Record<string, unknown>;
+  return {
+    version: 1,
+    usage: normalizeUsage(raw.usage),
+    notifications: normalizeNotifications(raw.notifications),
+  };
 }
 
 function ensureParent(file: string): void {

@@ -30,6 +30,7 @@ export interface UpdateProviderInput {
   readonly inferenceGatewayBaseUrl?: string;
   readonly inferenceGatewayApiKey?: string;
   readonly inferenceGatewayAuthScheme?: AuthScheme;
+  readonly inferenceGatewayHeaders?: Readonly<Record<string, string>>;
 }
 
 /** add 的输入：三件套 + name；authScheme 缺省为 x-api-key。 */
@@ -38,6 +39,7 @@ export interface AddProviderInput {
   readonly inferenceGatewayBaseUrl: string;
   readonly inferenceGatewayApiKey: string;
   readonly inferenceGatewayAuthScheme?: AuthScheme;
+  readonly inferenceGatewayHeaders?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -136,6 +138,44 @@ function writeMeta(entries: readonly MetaEntry[], opts?: ProvidersOptions): void
   atomicWriteJson(p(opts).providersMeta, { version: 1, entries }, NORMAL_MODE);
 }
 
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const UNSAFE_HEADER_NAMES = new Set(["__proto__", "prototype", "constructor"]);
+
+function normalizeHeaders(value: unknown): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new ProvidersError("VALIDATION", "自定义请求头必须是键值对象。");
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > 32) {
+    throw new ProvidersError("VALIDATION", "每家供应商最多设置 32 个自定义请求头。");
+  }
+  const headers: Record<string, string> = {};
+  for (const [rawName, rawValue] of entries) {
+    const name = rawName.trim().toLowerCase();
+    if (
+      name.length === 0 ||
+      name.length > 128 ||
+      !HEADER_NAME.test(name) ||
+      UNSAFE_HEADER_NAMES.has(name)
+    ) {
+      throw new ProvidersError("VALIDATION", `请求头名称「${rawName}」无效。`);
+    }
+    if (Object.hasOwn(headers, name)) {
+      throw new ProvidersError("VALIDATION", `请求头「${name}」重复。`);
+    }
+    if (typeof rawValue !== "string") {
+      throw new ProvidersError("VALIDATION", `请求头「${name}」的值必须是字符串。`);
+    }
+    const headerValue = rawValue.trim();
+    if (headerValue.length === 0 || headerValue.length > 8192 || /[\x00-\x1f\x7f]/.test(headerValue)) {
+      throw new ProvidersError("VALIDATION", `请求头「${name}」的值不能为空或包含控制字符。`);
+    }
+    headers[name] = headerValue;
+  }
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
 // ---------- 档案文件读写 ----------
 
 /** 宽松校验单文件内容；坏文件返回 null（调用方决定报错语义）。 */
@@ -148,7 +188,19 @@ function asProvider(value: unknown): Provider | null {
   if (p.inferenceGatewayAuthScheme !== "x-api-key" && p.inferenceGatewayAuthScheme !== "bearer") {
     return null;
   }
-  return p as unknown as Provider;
+  let headers: Record<string, string> | undefined;
+  try {
+    headers = normalizeHeaders(p.inferenceGatewayHeaders);
+  } catch {
+    return null;
+  }
+  return {
+    version: 1,
+    inferenceGatewayBaseUrl: p.inferenceGatewayBaseUrl,
+    inferenceGatewayApiKey: p.inferenceGatewayApiKey,
+    inferenceGatewayAuthScheme: p.inferenceGatewayAuthScheme,
+    ...(headers === undefined ? {} : { inferenceGatewayHeaders: headers }),
+  };
 }
 
 function readProviderFile(id: string, opts?: ProvidersOptions): Provider | null {
@@ -255,11 +307,13 @@ export function add(input: AddProviderInput, opts?: ProvidersOptions): MetaEntry
   }
 
   const id = randomUUID();
+  const headers = normalizeHeaders(input.inferenceGatewayHeaders);
   const provider: Provider = {
     version: 1,
     inferenceGatewayBaseUrl: baseUrl,
     inferenceGatewayApiKey: input.inferenceGatewayApiKey,
     inferenceGatewayAuthScheme: scheme,
+    ...(headers === undefined ? {} : { inferenceGatewayHeaders: headers }),
   };
 
   const dir = p(opts).providersDir;
@@ -367,11 +421,16 @@ export function update(idOrName: string, patch: UpdateProviderInput, opts?: Prov
     );
   }
 
+  const nextHeaders =
+    patch.inferenceGatewayHeaders === undefined
+      ? current.inferenceGatewayHeaders
+      : normalizeHeaders(patch.inferenceGatewayHeaders);
   const nextProvider: Provider = {
     version: 1,
     inferenceGatewayBaseUrl: nextBaseUrl,
     inferenceGatewayApiKey: nextKey,
     inferenceGatewayAuthScheme: nextScheme,
+    ...(nextHeaders === undefined ? {} : { inferenceGatewayHeaders: nextHeaders }),
   };
   atomicWriteJson(join(p(opts).providersDir, `${entry.id}.json`), nextProvider, SECRET_MODE);
   if (nextName !== entry.name) {
