@@ -367,7 +367,7 @@ function copyFor(language: SettingsLanguage): SettingsCopy {
 
 const APP_NAME = "Shipcat";
 /** 与 package.json 的 version 保持一致；系统页与客户端信息页展示。 */
-const APP_VERSION = "0.3.2";
+const APP_VERSION = "0.3.3";
 const APP_LICENSE = "Apache-2.0";
 
 const THEME_OPTIONS: readonly SettingsTheme[] = ["light", "dark", "system"];
@@ -633,7 +633,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     copy.nameHint,
     "custom-name-row",
   );
-  const nameInput = create("input", "ch-settings-input");
+  const nameInput = create("input", "harbor-input ch-settings-input");
   nameInput.type = "text";
   nameInput.autocomplete = "off";
   nameInput.spellcheck = false;
@@ -658,13 +658,13 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   avatarPreview.setAttribute("data-role", "custom-avatar-preview");
   let avatarValue = options.avatar ?? "";
 
-  const pickAvatarButton = create("button", "ch-settings-action");
+  const pickAvatarButton = create("button", "harbor-button ch-settings-action");
   pickAvatarButton.type = "button";
   pickAvatarButton.tabIndex = 0;
   pickAvatarButton.setAttribute("data-role", "pick-avatar");
   pickAvatarButton.textContent = copy.pickAvatar;
 
-  const removeAvatarButton = create("button", "ch-settings-action ch-settings-action--danger");
+  const removeAvatarButton = create("button", "harbor-button ch-settings-action ch-settings-action--danger");
   removeAvatarButton.type = "button";
   removeAvatarButton.tabIndex = 0;
   removeAvatarButton.setAttribute("data-role", "remove-avatar");
@@ -768,7 +768,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   usageSection.appendChild(usageError);
 
   const usageAddRow = create("div", "ch-settings-source-add");
-  const usageAddButton = create("button", "ch-settings-source-btn ch-settings-source-btn--add");
+  const usageAddButton = create("button", "harbor-button ch-settings-source-btn ch-settings-source-btn--add");
   usageAddButton.type = "button";
   usageAddButton.tabIndex = 0;
   usageAddButton.setAttribute("data-role", "usage-source-add");
@@ -931,7 +931,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
       const empty = create("div", "ch-settings-source-empty");
       const text = create("p", "ch-settings-source-empty-text");
       text.textContent = copy.usageNoPath;
-      const restore = create("button", "ch-settings-source-btn ch-settings-source-btn--add");
+      const restore = create("button", "harbor-button ch-settings-source-btn ch-settings-source-btn--add");
       restore.type = "button";
       restore.tabIndex = 0;
       restore.setAttribute("data-role", "usage-source-restore-default");
@@ -955,7 +955,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
       );
       rowMain.children[1]?.classList.add("ch-settings-source-path");
 
-      const remove = create("button", "ch-settings-source-btn ch-settings-source-btn--icon");
+      const remove = create("button", "harbor-button ch-settings-source-btn ch-settings-source-btn--icon");
       remove.type = "button";
       remove.tabIndex = 0;
       remove.setAttribute("data-role", `usage-source-remove-${source.id}`);
@@ -1144,7 +1144,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     maximum?: number,
   ): void => {
     const row = createRow(notificationQuota, title, hint, `notification-${kind}-${severity}-row`);
-    const input = create("input", "ch-settings-input ch-settings-input--number");
+    const input = create("input", "harbor-input ch-settings-input ch-settings-input--number");
     input.type = "number";
     input.setAttribute("data-role", `notification-${kind}-${severity}`);
     input.setAttribute("aria-label", title);
@@ -1191,7 +1191,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   notificationQuota.appendChild(notificationError);
 
   const testNotificationRow = create("div", "ch-settings-notification-test");
-  const testNotificationButton = create("button", "ch-settings-source-btn");
+  const testNotificationButton = create("button", "harbor-button ch-settings-source-btn");
   testNotificationButton.type = "button";
   testNotificationButton.setAttribute("data-role", "notification-test");
   testNotificationButton.textContent = copy.notificationsTest;

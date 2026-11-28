@@ -330,11 +330,11 @@ test("styles.css: drag/no-drag、最高层级侧栏按钮、近白近黑令牌�
   assert.match(css, /\[data-sidebar="preview"\]/);
   assert.match(css, /\[data-sidebar="pinned"\]/);
   assert.match(css, /\[data-sidebar="collapsed"\]/);
-  assert.match(css, /--harbor-bg:\s*#f9f9f7/i);
-  assert.match(css, /--harbor-sidebar:\s*#f6f6f4/i);
+  assert.match(css, /--harbor-bg:\s*#f9f9f9/i);
+  assert.match(css, /--harbor-sidebar:\s*#f6f6f6/i);
   assert.match(css, /--harbor-brand:\s*#d97757/i);
   assert.match(css, /--harbor-inverse:\s*#0b0b0b/i);
-  assert.match(css, /--harbor-switch-on:\s*#[0-9a-f]{6}/i);
+  assert.match(css, /--harbor-accent:\s*#2370cd/i);
   assert.match(css, /html\[data-theme="dark"\][\s\S]*?--harbor-bg:\s*#151515/i);
   assert.match(css, /\[data-theme="dark"\]/);
   assert.match(css, /prefers-reduced-motion/);

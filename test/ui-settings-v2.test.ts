@@ -494,7 +494,7 @@ test("常规页的了解更多进入关于章节，并同步菜单高亮", () =>
     assert.equal(byRole(root, "nav-about").getAttribute("aria-current"), "page");
     const info = textOf(byRole(root, "pane-about"));
     assert.match(info, /Shipcat/);
-    assert.match(info, /0\.3\.2/);
+    assert.match(info, /0\.3\.3/);
   } finally {
     modal.cleanup();
   }
@@ -637,11 +637,11 @@ test("隐私页给出本地优先声明与存储说明", () => {
   }
 });
 
-test("系统页显示 0.3.2 与开机自启开关", () => {
+test("系统页显示 0.3.3 与开机自启开关", () => {
   const modal = mount({ section: "system" });
   try {
     const { root } = modal;
-    assert.equal(textOf(byRole(root, "app-version")), "0.3.2");
+    assert.equal(textOf(byRole(root, "app-version")), "0.3.3");
 
     const launch = byRole(root, "launch-at-login");
     assert.equal(launch.getAttribute("role"), "switch");
@@ -752,7 +752,7 @@ test("样式约束：居中遮罩、细线、无卡片外框、蓝色开关与�
   assert.match(css, /\.ch-settings-theme-option\s*\{/);
   assert.match(css, /\.ch-settings-theme-preview\s*\{/);
 
-  assert.match(css, /--ch-switch-on:\s*#[0-9a-f]{6}/i);
+  assert.match(css, /--ch-switch-on:\s*var\(--harbor-accent\)/i);
   assert.match(css, /\.ch-settings-switch\[aria-checked="true"\][\s\S]*?var\(--ch-switch-on\)/);
   assert.doesNotMatch(css, /\.ch-settings-switch[^{]*\{[^}]*--ch-brand/);
 

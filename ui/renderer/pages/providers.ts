@@ -319,9 +319,9 @@ export function render(context: PageContext, options: ProvidersPageOptions = {})
         <p class="pv-lede">${escapeHtml(context.t.t("providers.description"))}</p>
       </div>
       <div class="pv-head-actions">
-        <div class="pv-search" data-role="page-search" data-page-search data-open="false">
-          <button type="button" class="pv-search-toggle" data-action="search-providers" aria-label="${escapeHtml(strings.search)}" title="${escapeHtml(strings.search)}">${iconSvg("search", "pv-icon pv-search-icon")}</button>
-          <div class="pv-search-field">
+        <div class="harbor-search pv-search" data-role="page-search" data-page-search data-open="false">
+          <button type="button" class="harbor-search-toggle pv-search-toggle" data-action="search-providers" aria-label="${escapeHtml(strings.search)}" title="${escapeHtml(strings.search)}">${iconSvg("search", "pv-icon pv-search-icon")}</button>
+          <div class="harbor-search-field pv-search-field">
             ${iconSvg("search", "pv-icon pv-search-icon")}
             <input
               type="search"
@@ -331,10 +331,10 @@ export function render(context: PageContext, options: ProvidersPageOptions = {})
               autocomplete="off"
               spellcheck="false"
             />
-            <button type="button" class="pv-search-close" data-action="search-toggle" aria-label="${escapeHtml(strings.closeSearch)}">${iconSvg("close", "pv-icon pv-search-close-icon")}</button>
+            <button type="button" class="harbor-search-close pv-search-close" data-action="search-toggle" aria-label="${escapeHtml(strings.closeSearch)}">${iconSvg("close", "pv-icon pv-search-close-icon")}</button>
           </div>
         </div>
-        <button type="button" class="pv-button pv-button--primary" data-action="add-provider">
+        <button type="button" class="harbor-button harbor-button--primary pv-button pv-button--primary" data-action="add-provider">
           ${iconSvg("plus", "pv-icon pv-add-icon")}<span>${escapeHtml(context.t.t("providers.add"))}</span>
         </button>
       </div>
@@ -476,7 +476,7 @@ function renderLimitSection(
       <div class="pv-field">
         <label class="pv-field-label" for="pv-limit-name">${escapeHtml(strings.limitNameLabel)}</label>
         <div class="pv-field-body">
-          <input class="pv-input" id="pv-limit-name" data-role="limit-name" type="text" value="${escapeHtml(name)}" autocomplete="off" spellcheck="false" />
+          <input class="harbor-input pv-input" id="pv-limit-name" data-role="limit-name" type="text" value="${escapeHtml(name)}" autocomplete="off" spellcheck="false" />
         </div>
       </div>
 
@@ -507,7 +507,7 @@ function renderLimitSection(
           </label>
           <label class="pv-limit-timeout">
             <span>${escapeHtml(strings.limitTimeoutLabel)}</span>
-            <input class="pv-input pv-input--short" data-role="limit-timeout" type="number" min="500" max="60000" step="500" value="${timeoutMs}" />
+            <input class="harbor-input pv-input pv-input--short" data-role="limit-timeout" type="number" min="500" max="60000" step="500" value="${timeoutMs}" />
           </label>
         </div>
       </div>
@@ -516,7 +516,7 @@ function renderLimitSection(
         <label class="pv-field-label" for="pv-limit-query-interval">${escapeHtml(strings.limitQueryIntervalLabel)}</label>
         <div class="pv-field-body">
           <label class="pv-limit-timeout" for="pv-limit-query-interval">
-            <input class="pv-input pv-input--short" id="pv-limit-query-interval" data-role="limit-query-interval" type="number" min="1" max="1440" step="1" value="${queryIntervalMinutes}" />
+            <input class="harbor-input pv-input pv-input--short" id="pv-limit-query-interval" data-role="limit-query-interval" type="number" min="1" max="1440" step="1" value="${queryIntervalMinutes}" />
             <span>${escapeHtml(strings.limitMinutes)}</span>
           </label>
           <p class="pv-hint">${escapeHtml(strings.limitQueryIntervalHint)}</p>
@@ -524,8 +524,8 @@ function renderLimitSection(
       </div>
 
       <div class="pv-limit-actions">
-        <button type="button" class="pv-button" data-action="test-limit-profile">${escapeHtml(strings.limitTest)}</button>
-        <button type="button" class="pv-button pv-button--primary" data-action="save-limit-profile">${escapeHtml(strings.limitSave)}</button>
+        <button type="button" class="harbor-button pv-button" data-action="test-limit-profile">${escapeHtml(strings.limitTest)}</button>
+        <button type="button" class="harbor-button harbor-button--primary pv-button pv-button--primary" data-action="save-limit-profile">${escapeHtml(strings.limitSave)}</button>
         ${profile === null
           ? ""
           : `<button type="button" class="pv-danger pv-limit-delete" data-action="delete-limit-profile" data-limit-profile-id="${profile.id}">${escapeHtml(strings.limitDelete)}</button>`}
@@ -536,8 +536,8 @@ function renderLimitSection(
 
 function renderProviderHeaderRow(name: string, value: string, strings: ProvidersText): string {
   return `<div class="pv-header-row" data-role="provider-header-row">
-    <input class="pv-input" data-role="provider-header-name" type="text" value="${escapeHtml(name)}" placeholder="${escapeHtml(strings.headerNamePlaceholder)}" autocomplete="off" spellcheck="false" />
-    <input class="pv-input" data-role="provider-header-value" type="text" value="${escapeHtml(value)}" placeholder="${escapeHtml(strings.headerValuePlaceholder)}" autocomplete="off" spellcheck="false" />
+    <input class="harbor-input pv-input" data-role="provider-header-name" type="text" value="${escapeHtml(name)}" placeholder="${escapeHtml(strings.headerNamePlaceholder)}" autocomplete="off" spellcheck="false" />
+    <input class="harbor-input pv-input" data-role="provider-header-value" type="text" value="${escapeHtml(value)}" placeholder="${escapeHtml(strings.headerValuePlaceholder)}" autocomplete="off" spellcheck="false" />
     <button type="button" class="pv-header-remove" data-action="remove-provider-header" aria-label="${escapeHtml(strings.headerRemove)}">${escapeHtml(strings.headerRemove)}</button>
   </div>`;
 }
@@ -587,7 +587,7 @@ export function renderDetail(
         <label class="pv-field-label" for="pv-provider-name">${escapeHtml(strings.nameLabel)}</label>
         <div class="pv-field-body">
           <input
-            class="pv-input"
+            class="harbor-input pv-input"
             id="pv-provider-name"
             name="name"
             type="text"
@@ -604,7 +604,7 @@ export function renderDetail(
         <label class="pv-field-label" for="pv-provider-base-url">${escapeHtml(strings.baseUrlLabel)}</label>
         <div class="pv-field-body">
           <input
-            class="pv-input pv-input--url"
+            class="harbor-input pv-input pv-input--url"
             id="pv-provider-base-url"
             name="inferenceGatewayBaseUrl"
             type="url"
@@ -622,7 +622,7 @@ export function renderDetail(
         <label class="pv-field-label" for="pv-provider-api-key">${escapeHtml(strings.apiKeyLabel)}</label>
         <div class="pv-field-body">
           <input
-            class="pv-input"
+            class="harbor-input pv-input"
             id="pv-provider-api-key"
             name="inferenceGatewayApiKey"
             type="password"
@@ -649,7 +649,7 @@ export function renderDetail(
         <span class="pv-field-label">${escapeHtml(strings.headersTitle)}</span>
         <div class="pv-field-body">
           <div class="pv-headers" data-role="provider-headers">${headerRows}</div>
-          <button type="button" class="pv-button pv-header-add" data-action="add-provider-header">${escapeHtml(strings.headerAdd)}</button>
+          <button type="button" class="harbor-button pv-button pv-header-add" data-action="add-provider-header">${escapeHtml(strings.headerAdd)}</button>
           <p class="pv-hint">${escapeHtml(strings.headersHint)}</p>
         </div>
       </div>
@@ -658,7 +658,7 @@ export function renderDetail(
     ${creating ? "" : renderLimitSection(context, providerId, provider?.name ?? "", limitProfile ?? null)}
 
     <div class="pv-savebar" data-role="provider-savebar">
-      <button type="button" class="pv-button pv-button--primary" data-action="${creating ? "create-provider" : "save-provider"}" data-provider-id="${providerId}">
+      <button type="button" class="harbor-button harbor-button--primary pv-button pv-button--primary" data-action="${creating ? "create-provider" : "save-provider"}" data-provider-id="${providerId}">
         <span>${escapeHtml(saveLabel)}</span>
       </button>
     </div>

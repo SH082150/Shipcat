@@ -401,15 +401,15 @@ export function render(context: PageContext, data: ProfilesDemo = demoProfiles):
           <p class="profiles-subtitle">${escapeHtml(copy.subtitle)}</p>
         </div>
         <div class="profiles-actions">
-          <div class="profile-search" data-role="page-search" data-page-search data-open="false">
-            <button type="button" class="profile-search-toggle" data-action="search-profiles" aria-label="${escapeHtml(copy.search)}" title="${escapeHtml(copy.search)}">${iconSvg("search", "profile-search-icon")}</button>
-            <div class="profile-search-field">
+          <div class="harbor-search profile-search" data-role="page-search" data-page-search data-open="false">
+            <button type="button" class="harbor-search-toggle profile-search-toggle" data-action="search-profiles" aria-label="${escapeHtml(copy.search)}" title="${escapeHtml(copy.search)}">${iconSvg("search", "profile-search-icon")}</button>
+            <div class="harbor-search-field profile-search-field">
               ${iconSvg("search", "profile-search-icon")}
               <input type="search" data-role="profile-search" placeholder="${escapeHtml(copy.search)}" aria-label="${escapeHtml(copy.search)}" autocomplete="off" spellcheck="false">
-              <button type="button" class="profile-search-close" data-action="search-toggle" aria-label="${escapeHtml(copy.closeSearch)}">${iconSvg("close", "profile-search-close-icon")}</button>
+              <button type="button" class="harbor-search-close profile-search-close" data-action="search-toggle" aria-label="${escapeHtml(copy.closeSearch)}">${iconSvg("close", "profile-search-close-icon")}</button>
             </div>
           </div>
-          <button type="button" class="profile-button profile-button--primary" data-action="create-profile">${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.create)}</span></button>
+          <button type="button" class="harbor-button harbor-button--primary profile-button profile-button--primary" data-action="create-profile">${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.create)}</span></button>
         </div>
       </div>
     </header>
@@ -457,7 +457,7 @@ function providerSelectRow(
   return `<label class="profile-field-row">
     <span class="profiles-gutter profile-field-grid">
       <span class="profile-field-label">${escapeHtml(copy.provider)}</span>
-      <select class="profile-input profile-select" data-field="provider"${disabled ? " disabled" : ""}>
+      <select class="harbor-input profile-input profile-select" data-field="provider"${disabled ? " disabled" : ""}>
         <option value="">${escapeHtml(copy.chooseProvider)}</option>
         ${options}
       </select>
@@ -491,13 +491,13 @@ function renderCreateProfile(context: PageContext): string {
         <label class="profile-field-row">
           <span class="profiles-gutter profile-field-grid">
             <span class="profile-field-label">${escapeHtml(copy.listName)}</span>
-            <input class="profile-input" type="text" data-field="name" placeholder="${escapeHtml(copy.namePlaceholder)}" autocomplete="off" spellcheck="false">
+            <input class="harbor-input profile-input" type="text" data-field="name" placeholder="${escapeHtml(copy.namePlaceholder)}" autocomplete="off" spellcheck="false">
           </span>
         </label>
         <label class="profile-field-row">
           <span class="profiles-gutter profile-field-grid">
             <span class="profile-field-label">${escapeHtml(copy.mode)}</span>
-            <select class="profile-input profile-select" data-role="profile-mode">
+            <select class="harbor-input profile-input profile-select" data-role="profile-mode">
               <option value="standard" selected>${escapeHtml(copy.modeLabels.standard)}</option>
               <option value="advanced">${escapeHtml(copy.modeLabels.advanced)}</option>
             </select>
@@ -517,7 +517,7 @@ function renderCreateProfile(context: PageContext): string {
           <h2 id="profile-create-models">${escapeHtml(copy.models)}</h2>
           <div class="profile-section-tools">
             <span class="profile-count" data-role="profile-add-model-count">0 ${escapeHtml(copy.countSuffix)}</span>
-            <button type="button" class="profile-button profile-button--ghost profile-section-action" data-action="add-profile-model">${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.addModel)}</span></button>
+            <button type="button" class="harbor-button harbor-button--ghost profile-button profile-button--ghost profile-section-action" data-action="add-profile-model">${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.addModel)}</span></button>
           </div>
         </div>
       </div>
@@ -529,7 +529,7 @@ function renderCreateProfile(context: PageContext): string {
     <div class="profile-savebar profiles-band" data-role="savebar">
       <div class="profiles-gutter profile-savebar-inner">
         <span class="profile-savebar-note">${escapeHtml(copy.saveNote)}</span>
-        <button type="button" class="profile-button profile-button--primary profile-save" data-action="create-profile-submit">${escapeHtml(copy.createAction)}</button>
+        <button type="button" class="harbor-button harbor-button--primary profile-button profile-button--primary profile-save" data-action="create-profile-submit">${escapeHtml(copy.createAction)}</button>
       </div>
     </div>
   </article>`;
@@ -563,7 +563,7 @@ export function renderAddModelEntry(index: number, language: Language, providers
       <label class="profile-field-row">
         <span class="profiles-gutter profile-field-grid">
           <span class="profile-field-label">${escapeHtml(copy.provider)}</span>
-          <select class="profile-input profile-select" data-field="provider">
+          <select class="harbor-input profile-input profile-select" data-field="provider">
             <option value="">${escapeHtml(copy.chooseProvider)}</option>
             ${options}
           </select>
@@ -644,7 +644,7 @@ export function renderDetail(
           <h2 id="profile-claude-title">${escapeHtml(copy.claudeFields)}</h2>
           <div class="profile-section-tools">
             <span class="profile-count" data-role="profile-claude-count">${Object.keys(profile.claude ?? {}).length} ${escapeHtml(copy.countSuffix)}</span>
-            <button type="button" class="profile-button profile-button--ghost profile-section-action" data-action="add-field">${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.addField)}</span></button>
+            <button type="button" class="harbor-button harbor-button--ghost profile-button profile-button--ghost profile-section-action" data-action="add-field">${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.addField)}</span></button>
           </div>
         </div>
       </div>
@@ -672,7 +672,7 @@ export function renderDetail(
           <h2 id="profile-models-title">${escapeHtml(copy.models)}</h2>
           <div class="profile-section-tools">
             <span class="profile-count" data-role="profile-detail-model-count">${models.length} ${escapeHtml(copy.countSuffix)}</span>
-            <button type="button" class="profile-button profile-button--ghost profile-section-action" data-action="add-model"${readOnly ? " disabled" : ""}>${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.addModel)}</span></button>
+            <button type="button" class="harbor-button harbor-button--ghost profile-button profile-button--ghost profile-section-action" data-action="add-model"${readOnly ? " disabled" : ""}>${iconSvg("plus", "profile-button-icon")}<span>${escapeHtml(copy.addModel)}</span></button>
           </div>
         </div>
       </div>
@@ -690,9 +690,9 @@ export function renderDetail(
         ${
           readOnly
             ? `<span class="profile-savebar-note">${escapeHtml(copy.readOnlyNote)}</span>`
-            : `<button type="button" class="profile-button profile-button--danger-solid" data-action="delete-profile" data-profile-id="${profile.id}">${iconSvg("trash", "profile-button-icon")}<span>${escapeHtml(copy.deleteProfile)}</span></button>`
+            : `<button type="button" class="harbor-button harbor-button--danger profile-button profile-button--danger-solid" data-action="delete-profile" data-profile-id="${profile.id}">${iconSvg("trash", "profile-button-icon")}<span>${escapeHtml(copy.deleteProfile)}</span></button>`
         }
-        <button type="button" class="profile-button profile-button--primary profile-save" data-action="save-profile"${readOnly ? " disabled" : ""}>${escapeHtml(copy.save)}</button>
+        <button type="button" class="harbor-button harbor-button--primary profile-button profile-button--primary profile-save" data-action="save-profile"${readOnly ? " disabled" : ""}>${escapeHtml(copy.save)}</button>
       </div>
     </div>
   </article>`;
@@ -702,8 +702,8 @@ export function renderDetail(
 export function renderClaudeFieldEntry(language: Language): string {
   const copy = COPY[language];
   return `<div class="profile-claude-row profile-claude-row--draft" data-role="claude-field-entry">
-    <input class="profile-input profile-claude-input" type="text" data-field="claudeKey" placeholder="${escapeHtml(copy.fieldKeyPlaceholder)}" autocomplete="off" spellcheck="false">
-    <input class="profile-input profile-claude-input" type="text" data-field="claudeValue" placeholder="${escapeHtml(copy.fieldValuePlaceholder)}" autocomplete="off" spellcheck="false">
+    <input class="harbor-input profile-input profile-claude-input" type="text" data-field="claudeKey" placeholder="${escapeHtml(copy.fieldKeyPlaceholder)}" autocomplete="off" spellcheck="false">
+    <input class="harbor-input profile-input profile-claude-input" type="text" data-field="claudeValue" placeholder="${escapeHtml(copy.fieldValuePlaceholder)}" autocomplete="off" spellcheck="false">
     <button type="button" class="profile-model-remove" data-action="remove-claude-draft" aria-label="${escapeHtml(copy.removeField)}">${iconSvg("trash", "profile-model-remove-icon")}</button>
   </div>`;
 }
@@ -806,7 +806,7 @@ function fieldRow(
   return `<label class="profile-field-row">
     <span class="profiles-gutter profile-field-grid">
       <span class="profile-field-label">${escapeHtml(label)}</span>
-      <input class="profile-input" type="${type}" data-field="${field}" value="${escapeHtml(value)}"${disabled ? " disabled" : ""}>
+      <input class="harbor-input profile-input" type="${type}" data-field="${field}" value="${escapeHtml(value)}"${disabled ? " disabled" : ""}>
     </span>
   </label>`;
 }
@@ -836,7 +836,7 @@ function selectRow(
   return `<label class="profile-field-row">
     <span class="profiles-gutter profile-field-grid">
       <span class="profile-field-label">${escapeHtml(label)}</span>
-      <select class="profile-input profile-select" data-field="${field}"${disabled ? " disabled" : ""}>${rendered}</select>
+      <select class="harbor-input profile-input profile-select" data-field="${field}"${disabled ? " disabled" : ""}>${rendered}</select>
     </span>
   </label>`;
 }
@@ -909,7 +909,7 @@ function renderNotFound(copy: Copy, id: string): string {
       <div class="profiles-gutter">
         <h1>${escapeHtml(copy.notFoundTitle)}</h1>
         <p>${escapeHtml(copy.notFoundBody)}</p>
-        <a class="profile-button profile-button--primary" href="#profiles">${escapeHtml(copy.back)}</a>
+        <a class="harbor-button harbor-button--primary profile-button profile-button--primary" href="#profiles">${escapeHtml(copy.back)}</a>
       </div>
     </section>
   </article>`;

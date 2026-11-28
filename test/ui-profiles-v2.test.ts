@@ -100,7 +100,7 @@ test("添加档案页：模型区是标题行+右侧按钮，点击后插入空�
   assert.match(html, /<h2 id="profile-create-models">模型<\/h2>/);
   assert.match(
     html,
-    /<div class="profile-section-tools">\s*<span class="profile-count" data-role="profile-add-model-count">0 项<\/span>\s*<button type="button" class="profile-button profile-button--ghost profile-section-action" data-action="add-profile-model">/,
+    /<div class="profile-section-tools">\s*<span class="profile-count" data-role="profile-add-model-count">0 项<\/span>\s*<button type="button" class="harbor-button harbor-button--ghost profile-button profile-button--ghost profile-section-action" data-action="add-profile-model">/,
   );
   assert.match(html, /data-role="profile-add-model-list"><\/div>/);
   assert.doesNotMatch(html, /profile-button--dashed/);
@@ -119,7 +119,7 @@ test("添加档案页：模型区是标题行+右侧按钮，点击后插入空�
   assert.doesNotMatch(entry, /data-field="prefer1m"/, "1M 只保留支持开关");
   assert.match(entry, /data-field="anthropicFamilyTier"/);
   assert.match(entry, /data-field="maxEffort"/);
-  assert.match(entry, /<select class="profile-input profile-select" data-field="provider">/);
+  assert.match(entry, /<select class="harbor-input profile-input profile-select" data-field="provider">/);
   assert.match(entry, /<option value="">选择供应商<\/option>/);
   for (const provider of DEMO_PROVIDERS) {
     assert.ok(
@@ -312,7 +312,7 @@ test("profiles v2 详情：模型区按钮在标题行最右侧，空状态提�
   const html = renderDetail(context("zh"), advanced.id);
   assert.match(
     html,
-    /<div class="profile-section-tools">\s*<span class="profile-count" data-role="profile-detail-model-count">2 项<\/span>\s*<button type="button" class="profile-button profile-button--ghost profile-section-action" data-action="add-model">/,
+    /<div class="profile-section-tools">\s*<span class="profile-count" data-role="profile-detail-model-count">2 项<\/span>\s*<button type="button" class="harbor-button harbor-button--ghost profile-button profile-button--ghost profile-section-action" data-action="add-model">/,
   );
 
   const emptyData: ProfilesDemo = {
@@ -332,15 +332,15 @@ test("profiles v2 详情：透传区标题行有添加项，草稿行左项右�
   const html = renderDetail(context("zh"), profileByMode("advanced").id);
   assert.match(
     html,
-    /<h2 id="profile-claude-title">Claude 透传<\/h2>[\s\S]*?<div class="profile-section-tools">\s*<span class="profile-count" data-role="profile-claude-count">0 项<\/span>\s*<button type="button" class="profile-button profile-button--ghost profile-section-action" data-action="add-field">/,
+    /<h2 id="profile-claude-title">Claude 透传<\/h2>[\s\S]*?<div class="profile-section-tools">\s*<span class="profile-count" data-role="profile-claude-count">0 项<\/span>\s*<button type="button" class="harbor-button harbor-button--ghost profile-button profile-button--ghost profile-section-action" data-action="add-field">/,
   );
   assert.match(html, /data-role="profile-claude-list"/);
   assert.match(html, /profile-claude-empty">没有自定义透传字段。</);
 
   const entry = renderClaudeFieldEntry("zh");
   assert.match(entry, /data-role="claude-field-entry"/);
-  assert.match(entry, /class="profile-input profile-claude-input" type="text" data-field="claudeKey"/);
-  assert.match(entry, /class="profile-input profile-claude-input" type="text" data-field="claudeValue"/);
+  assert.match(entry, /class="harbor-input profile-input profile-claude-input" type="text" data-field="claudeKey"/);
+  assert.match(entry, /class="harbor-input profile-input profile-claude-input" type="text" data-field="claudeValue"/);
   assert.match(entry, /data-action="remove-claude-draft"/);
   assert.match(entry, /aria-label="删除条目"/);
 });
@@ -442,10 +442,9 @@ test("profiles.css：黑白主按钮、蓝色开关、细分隔线与粘性保�
   const css = read("ui/renderer/pages/profiles.css");
 
   assert.match(css, /\.profiles-page\s*\{/);
-  assert.match(css, /--profile-primary-bg:\s*#0b0b0b/i);
-  assert.match(css, /--profile-primary-fg:\s*#f{3,6}[0-9a-f]{0,3}/i);
-  assert.match(css, /\[data-theme="dark"\][\s\S]*?--profile-primary-bg:\s*#f[0-9a-f]{5}/i);
-  assert.match(css, /--profile-switch-on:\s*#2a78d6/i);
+  assert.match(css, /--profile-primary-bg:\s*var\(--harbor-inverse\)/);
+  assert.match(css, /--profile-primary-fg:\s*var\(--harbor-inverse-text\)/);
+  assert.match(css, /--profile-switch-on:\s*var\(--harbor-accent\)/);
   assert.match(css, /\.profile-switch input:checked \+ \.profile-switch-track/);
   assert.match(css, /background:\s*var\(--profile-switch-on\)/);
 
@@ -518,9 +517,10 @@ test("profiles v2 尺寸：标题、按钮、输入框与行高（间距放宽�
   assert.match(block(css, ".profiles-rows .profile-grid {"), /padding:\s*15px 18px/);
   assert.match(block(css, ".profile-detail-heading h1 {"), /font-size:\s*32px/);
   assert.match(block(css, ".profile-section {"), /padding:\s*24px 0/);
+  const controls = read("ui/renderer/controls.css");
+  assert.match(block(controls, ".harbor-input {"), /height:\s*var\(--harbor-control-height\)/);
   assert.match(block(css, ".profile-field-grid {"), /min-height:\s*40px/);
-  assert.match(block(css, ".profile-input {"), /height:\s*30px/);
-  assert.match(block(css, "\n.profile-switch {"), /width:\s*32px/);
+  assert.match(block(css, "\n.profile-switch {"), /width:\s*36px/);
   assert.match(block(css, ".profile-claude-row--draft {"), /gap:\s*8px/);
   assert.match(block(css, ".profile-claude-input {"), /max-width:\s*none/);
 });

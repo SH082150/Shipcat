@@ -4,6 +4,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { createTranslator } from "../ui/renderer/components/i18n.ts";
@@ -39,7 +40,7 @@ test("Monitor 页：分栏、搜索、分页、弹窗与空态占位都在", () 
   assert.match(html, /data-monitor-query/);
   const eventsHead = html.match(/<div class="monitor-section-head">([\s\S]*?)<\/nav>/)?.[1] ?? "";
   assert.match(eventsHead, /<h2 class="monitor-section-title">Records<\/h2>/);
-  assert.match(eventsHead, /class="monitor-tabs"/);
+  assert.match(eventsHead, /class="harbor-segmented monitor-tabs"/);
   assert.match(html, /data-monitor-action="prev"/);
   assert.match(html, /data-monitor-action="next"/);
   assert.match(html, /data-monitor-dialog/);
@@ -51,4 +52,22 @@ test("Monitor 页：官方字段不拼进未转义文本", () => {
   const html = renderMonitorPage(context("zh"));
   assert.equal(html.includes("<script"), false);
   assert.equal(html.includes("innerHTML"), false);
+});
+
+test("额度窗口：细轨道宽屏同排、窄屏换行，旧覆盖样式已清理", () => {
+  const view = readFileSync(new URL("../ui/renderer/pages/monitor-view.ts", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../ui/renderer/pages/monitor.css", import.meta.url), "utf8");
+  const identity = view.indexOf('el("div", "limit-window-identity")');
+  const track = view.indexOf('el("div", "limit-track")', identity);
+  const remaining = view.indexOf('el(\n        "span",\n        "limit-window-remaining"', track);
+  assert.ok(identity >= 0 && track > identity && remaining > track);
+  assert.match(css, /grid-template-areas:\s*"identity \. track remaining"/);
+  assert.match(css, /@container \(min-width: 36rem\)/);
+  assert.equal((css.match(/\.page--monitor \.limit-track \{/g) ?? []).length, 1);
+  assert.match(css, /\.limit-track \{[\s\S]*?height: 8px;[\s\S]*?border-radius: 999px;/);
+  assert.match(css, /background: var\(--harbor-accent\);/);
+  assert.match(css, /background: var\(--harbor-accent-soft\);/);
+  assert.match(view, /max\(\$\{clamped\.toFixed\(1\)\}%, 8px\)/);
+  assert.equal(view.includes("fill.style.width"), false);
+  assert.equal(css.includes(".limit-track-fill::after"), false);
 });

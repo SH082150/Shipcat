@@ -1,23 +1,23 @@
 /* Claude Desktop 风格设置弹窗：细线分隔、无卡片外框、蓝色开关、橙色仅品牌。 */
 
 .ch-settings-overlay {
-  --ch-surface: #ffffff;
-  --ch-sidebar: #f6f6f4;
-  --ch-text: #0b0b0b;
-  --ch-text-secondary: #52514e;
-  --ch-text-muted: #898781;
-  --ch-border: rgba(11, 11, 11, 0.1);
-  --ch-border-strong: rgba(11, 11, 11, 0.2);
-  --ch-hover: rgba(11, 11, 11, 0.05);
-  --ch-active: rgba(11, 11, 11, 0.1);
-  --ch-brand: #d97757;
-  --ch-danger: #b42318;
-  --ch-switch-on: #2a78d6;
-  --ch-switch-off: rgba(11, 11, 11, 0.2);
+  --ch-surface: var(--harbor-surface);
+  --ch-sidebar: var(--harbor-sidebar);
+  --ch-text: var(--harbor-text);
+  --ch-text-secondary: var(--harbor-text-secondary);
+  --ch-text-muted: var(--harbor-text-tertiary);
+  --ch-border: var(--harbor-border);
+  --ch-border-strong: var(--harbor-border-strong);
+  --ch-hover: var(--harbor-hover);
+  --ch-active: var(--harbor-active);
+  --ch-brand: var(--harbor-brand);
+  --ch-danger: #c83839;
+  --ch-switch-on: var(--harbor-accent);
+  --ch-switch-off: var(--harbor-switch-off);
   --ch-backdrop: rgba(11, 11, 11, 0.38);
-  --ch-shadow: 0 4px 8px rgba(11, 11, 11, 0.08), 0 12px 28px -2px rgba(11, 11, 11, 0.08);
+  --ch-shadow: var(--harbor-shadow-lg);
   --ch-radius: 14px;
-  --ch-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ch-ease: var(--harbor-ease);
 
   color-scheme: light;
   position: fixed;
@@ -31,9 +31,8 @@
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   color: var(--ch-text);
-  font-family: "Shipcat Sans", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 13px;
+  font-family: var(--harbor-font-sans);
+  font-size: var(--harbor-font-size-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   animation: ch-settings-overlay-in 160ms ease-out both;
@@ -56,21 +55,8 @@
 .ch-settings-overlay[data-theme="dark"],
 [data-theme="dark"] .ch-settings-overlay {
   color-scheme: dark;
-  --ch-surface: #1a1a19;
-  --ch-sidebar: #151515;
-  --ch-text: #f0efec;
-  --ch-text-secondary: #c3c2b7;
-  --ch-text-muted: #898781;
-  --ch-border: rgba(255, 255, 255, 0.1);
-  --ch-border-strong: rgba(255, 255, 255, 0.2);
-  --ch-hover: rgba(255, 255, 255, 0.075);
-  --ch-active: rgba(255, 255, 255, 0.15);
-  --ch-brand: #d97757;
   --ch-danger: #f17778;
-  --ch-switch-on: #2a78d6;
-  --ch-switch-off: rgba(255, 255, 255, 0.2);
   --ch-backdrop: rgba(0, 0, 0, 0.55);
-  --ch-shadow: 0 4px 8px rgba(0, 0, 0, 0.45), 0 12px 28px -2px rgba(0, 0, 0, 0.5);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -79,21 +65,8 @@
   [data-theme="system"] .ch-settings-overlay,
   [data-theme="auto"] .ch-settings-overlay {
     color-scheme: dark;
-    --ch-surface: #1d1d1c;
-    --ch-sidebar: #181818;
-    --ch-text: #f2f1ec;
-    --ch-text-secondary: #b5b1a8;
-    --ch-text-muted: #8b877e;
-    --ch-border: rgba(255, 255, 255, 0.1);
-    --ch-border-strong: rgba(255, 255, 255, 0.2);
-    --ch-hover: rgba(255, 255, 255, 0.06);
-    --ch-active: rgba(255, 255, 255, 0.09);
-    --ch-brand: #e08a6b;
     --ch-danger: #f17778;
-    --ch-switch-on: #4c8dff;
-    --ch-switch-off: rgba(255, 255, 255, 0.22);
     --ch-backdrop: rgba(0, 0, 0, 0.55);
-    --ch-shadow: 0 26px 64px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
   }
 }
 
@@ -551,14 +524,14 @@
 }
 
 .ch-settings-action {
-  height: 28px;
+  height: var(--harbor-control-height-sm);
   padding: 0 11px;
   border: 1px solid var(--ch-border-strong);
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ch-text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--harbor-font-size-footnote);
   font-weight: 500;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
@@ -584,15 +557,16 @@
 
 .ch-settings-input {
   width: min(240px, 100%);
-  height: 30px;
+  height: var(--harbor-control-height);
   padding: 0 10px;
   border: 1px solid var(--ch-border-strong);
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ch-text);
   font: inherit;
-  font-size: 12.5px;
-  transition: border-color 120ms ease;
+  font-size: var(--harbor-font-size-footnote);
+  transition: border-color var(--harbor-duration) var(--ch-ease),
+    box-shadow var(--harbor-duration) var(--ch-ease);
 }
 
 .ch-settings-input:hover {
@@ -600,8 +574,10 @@
 }
 
 .ch-settings-input:focus {
-  border-color: var(--ch-text);
+  border-color: var(--harbor-focus);
   outline: none;
+  box-shadow: 0 0 0 2px var(--ch-surface), 0 0 0 3px var(--harbor-focus),
+    0 0 6px 1px var(--harbor-focus-soft);
 }
 
 .ch-settings-input--number {

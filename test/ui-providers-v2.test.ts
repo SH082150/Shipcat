@@ -299,17 +299,17 @@ test("额度配置：查询频率位于启用/超时之后，旧值与单位可�
 test("样式：黑/白主按钮、细分割线、红色删除、粘性保存、无橙色按钮", () => {
   const css = read("ui/renderer/pages/providers.css");
 
-  assert.match(css, /\.pv-search\s*\{/);
+  assert.match(css, /\.pv-search-toggle\s*\{/);
   assert.match(css, /\.pv-row-button\s*\{/);
   assert.match(css, /\.pv-row\s*\{[^}]*border-bottom:\s*0/);
 
   assert.match(css, /\.pv-button--primary\s*\{[\s\S]*?background:\s*var\(--pv-strong-bg\)/);
-  assert.match(css, /--pv-strong-bg:\s*#0b0b0b/i);
-  assert.match(css, /\[data-theme="dark"\][\s\S]*?--pv-strong-bg:\s*#ffffff/i);
+  assert.match(css, /--pv-strong-bg:\s*var\(--harbor-inverse\)/);
+  assert.match(css, /--pv-strong-text:\s*var\(--harbor-inverse-text\)/);
 
   assert.match(css, /\.pv-danger\s*\{[\s\S]*?background:\s*var\(--pv-danger-solid\)/);
   assert.match(css, /\.pv-danger\s*\{[\s\S]*?color:\s*#ffffff/);
-  assert.match(css, /--pv-danger-solid:\s*#b42318/i);
+  assert.match(css, /--pv-danger-solid:\s*#c83839/i);
 
   assert.match(css, /\.pv-savebar\s*\{[\s\S]*?position:\s*sticky/);
   assert.match(css, /\.pv-savebar\s*\{[\s\S]*?bottom:\s*\d+px/);

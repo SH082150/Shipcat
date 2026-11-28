@@ -45,16 +45,16 @@ test("profile status column exposes apply actions and only the applied row gets 
 test("provider search sits left of add and expands leftwards on demand", () => {
   const html = renderProviders(context);
   assert.match(html, /data-action="search-providers"/);
-  assert.match(html, /class="pv-search" data-role="page-search" data-page-search data-open="false"/);
+  assert.match(html, /class="harbor-search pv-search" data-role="page-search" data-page-search data-open="false"/);
 
   const searchAt = html.indexOf('data-action="search-providers"');
   const addAt = html.indexOf('data-action="add-provider"');
   assert.ok(searchAt >= 0 && addAt > searchAt, "搜索应位于添加供应商左侧");
 
-  const css = read("pages/providers.css");
-  assert.match(css, /\.pv-search\s*\{[\s\S]*?width:\s*32px/);
-  assert.match(css, /\.pv-search-field\s*\{[\s\S]*?right:\s*0/);
-  assert.match(css, /\.pv-search\[data-open="true"\] \.pv-search-field\s*\{[\s\S]*?width:\s*280px/);
+  const css = read("controls.css");
+  assert.match(css, /\.harbor-search\s*\{[\s\S]*?width:\s*var\(--harbor-control-height\)/);
+  assert.match(css, /\.harbor-search\s*\{[\s\S]*?position:\s*relative/);
+  assert.match(css, /\.harbor-search\[data-open="true"\]\s*\{[\s\S]*?width:\s*248px/);
 });
 
 test("settings exposes About in the sidebar and keeps client-info as an alias", () => {

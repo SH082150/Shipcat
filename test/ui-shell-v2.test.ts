@@ -223,14 +223,14 @@ test("app shell v2: 详情路由与通用页面动作接线，且保留侧栏状
 test("styles v2: 近白/近黑 tokens、反色主按钮、蓝色开关与基础类", () => {
   const css = read("ui/renderer/styles.css");
 
-  assert.match(css, /--harbor-bg:\s*#f9f9f7/i);
+  assert.match(css, /--harbor-bg:\s*#f9f9f9/i);
   assert.match(
     css,
     /html\[data-theme="dark"\][\s\S]*?--harbor-bg:\s*#151515/i,
   );
   assert.match(css, /--harbor-inverse:\s*#0b0b0b/i);
   assert.match(css, /--harbor-inverse-text:\s*#ffffff/i);
-  assert.match(css, /--harbor-switch-on:\s*#2a78d6/i);
+  assert.match(css, /--harbor-accent:\s*#2370cd/i);
   assert.match(
     css,
     /html\[data-theme="dark"\][\s\S]*?--harbor-inverse:\s*#ffffff/i,
@@ -239,7 +239,7 @@ test("styles v2: 近白/近黑 tokens、反色主按钮、蓝色开关与基础�
     css,
     /html\[data-theme="dark"\][\s\S]*?--harbor-inverse-text:\s*#0b0b0b/i,
   );
-  assert.match(css, /--harbor-switch-on:\s*#[0-9a-f]{6}/i);
+  assert.match(css, /--harbor-switch-on:\s*var\(--harbor-accent\)/i);
 
   for (const selector of [".icon-button", ".icon-placeholder", ".nav-item", ".page-header"]) {
     assert.ok(css.includes(selector), `缺少基础类 ${selector}`);

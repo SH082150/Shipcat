@@ -366,9 +366,53 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
   const row = el("article", "limit-window");
   row.dataset.key = window.key;
 
-  row.append(el("h3", "limit-window-name", limitWindowTitle(window.key)));
+  const head = el("div", "limit-window-head");
+  const identity = el("div", "limit-window-identity");
+  identity.append(el("h3", "limit-window-name", limitWindowTitle(window.key)));
+  if (window.remote.resetAt !== undefined && state !== null) {
+    identity.append(
+      el(
+        "span",
+        "limit-window-reset",
+        `${formatStamp(window.remote.resetAt, state.timeZone)} ${t.t("monitor.limit.resetAfter")}`,
+      ),
+    );
+  }
+  head.append(identity);
 
-  const meta = el("div", "limit-window-meta");
+  // 进度条按脚本返回的 used / limit 计算，剩余比例使用核心层归一化结果。
+  if (window.remote.used !== undefined && window.remote.limit !== undefined && window.remote.limit > 0) {
+    const percent = (window.remote.used / window.remote.limit) * 100;
+    const clamped = Math.min(100, Math.max(0, percent));
+    const track = el("div", "limit-track");
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", String(clamped));
+    track.setAttribute("aria-label", limitWindowTitle(window.key));
+    if (clamped <= 0) track.dataset.empty = "true";
+    if (clamped > 0) {
+      const fill = el("span", "limit-track-fill");
+      // 与官方 Meter 一致：完整轨道位移，极小用量也保留 8px 的可见填充。
+      fill.style.transform = `translateX(calc(-1 * (100% - min(100%, max(${clamped.toFixed(1)}%, 8px)))))`;
+      if (percent >= 100) fill.dataset.over = "true";
+      else if (percent >= 80) fill.dataset.warn = "true";
+      track.append(fill);
+    }
+    head.append(track);
+  }
+
+  if (window.remainingPercent !== null) {
+    head.append(
+      el(
+        "span",
+        "limit-window-remaining",
+        t.t("monitor.limit.remainingPct", { percent: window.remainingPercent.toFixed(1) }),
+      ),
+    );
+  }
+  row.append(head);
+
   const summary = el("span", "limit-window-summary");
   if (window.local === null) {
     summary.textContent = t.t("monitor.limit.noReset");
@@ -381,46 +425,7 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
       window.local.totalTokens,
     )} · ${t.t("monitor.limit.cacheHit")} ${hit}`;
   }
-  meta.append(summary);
-
-  const side = el("span", "limit-window-side");
-  const remaining = window.remainingPercent;
-  if (remaining !== null) {
-    side.append(
-      el(
-        "span",
-        "limit-window-remaining",
-        t.t("monitor.limit.remainingPct", { percent: remaining.toFixed(1) }),
-      ),
-    );
-  }
-  if (window.remote.resetAt !== undefined && state !== null) {
-    side.append(
-      el(
-        "span",
-        "limit-window-reset",
-        `${formatStamp(window.remote.resetAt, state.timeZone)} ${t.t("monitor.limit.resetAfter")}`,
-      ),
-    );
-  }
-  if (side.childElementCount > 0) meta.append(side);
-  row.append(meta);
-
-  // 进度条仍按脚本返回的 used / limit 计算；只做视觉参考，不展示「可用」数字。
-  if (window.remote.used !== undefined && window.remote.limit !== undefined && window.remote.limit > 0) {
-    const percent = (window.remote.used / window.remote.limit) * 100;
-    const track = el("div", "limit-track");
-    track.setAttribute("role", "progressbar");
-    track.setAttribute("aria-valuemin", "0");
-    track.setAttribute("aria-valuemax", "100");
-    track.setAttribute("aria-valuenow", String(Math.min(100, percent)));
-    const fill = el("span", "limit-track-fill");
-    fill.style.width = `${Math.min(100, Math.max(0, percent))}%`;
-    if (percent >= 100) fill.dataset.over = "true";
-    else if (percent >= 80) fill.dataset.warn = "true";
-    track.append(fill);
-    row.append(track);
-  }
+  row.append(summary);
   return row;
 }
 
