@@ -184,3 +184,34 @@ test("额度视图：按 resetAt 生成 Layer 2 区间并只统计绑定供应�
   assert.equal(noReset.windows[0]?.range, null);
   assert.equal(noReset.windows[0]?.local, null);
 });
+
+test("额度视图：resetAt 超出一个周期时退回滚动区间，本地统计不归零", async () => {
+  const { buildLimitView } = await import("../core/quota/limit.ts");
+  // Kimi 5h 窗口交界：resetAt 距查询时刻 5h05m，[resetAt-5h, resetAt] 落在未来。
+  const resetAt = NOW + 5 * HOUR + 5 * 60_000;
+  const view = buildLimitView({
+    profileId: "lp",
+    providerId: "p1",
+    outcome: {
+      queryId: "lp",
+      providerId: "p1",
+      ok: true,
+      fetchedAt: NOW,
+      result: {
+        windows: {
+          "5h": { used: 4, limit: 100, remaining: 96, resetAt, unit: "percent" },
+        },
+      },
+    },
+    records: [
+      record(NOW - HOUR, { p1: { m: usage(100) } }),
+      record(NOW - 6 * HOUR, { p1: { m: usage(999) } }),
+    ],
+  });
+
+  const window = view.windows[0];
+  assert.ok(window);
+  assert.deepEqual(window.range, { start: NOW - 5 * HOUR, end: NOW });
+  assert.equal(window.local?.totalTokens, 100, "最近 5 小时内的记录必须被统计");
+  assert.equal(window.local?.records, 1);
+});
