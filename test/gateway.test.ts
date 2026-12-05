@@ -174,6 +174,7 @@ const ENTRIES: readonly AdvancedModelEntry[] = [
   {
     name: "claude-sonnet-main",
     labelOverride: "DeepSeek 主力",
+    descriptionOverride: "DeepSeek · deepseek-chat",
     supports1m: true,
     provider: "p-deepseek",
     upstreamModel: "deepseek-chat",
@@ -676,13 +677,14 @@ test("⑧ GET /v1/models：本地包装 id/display_name/description/supports1m�
     last_id: string;
   };
   // §11/gateway.md：清单来源 = inferenceModels 全部条目（含坏路由条目——
-  // 路由是否有效是请求期的事，发现列表照实展示）。description 缺省 = 假名。
+  // 路由是否有效是请求期的事，发现列表照实展示）。description 只写用户填的
+  // descriptionOverride，没填的条目不带这个键（Desktop 回退到按 id 套官方文案）。
   assert.deepEqual(listing.data, [
     {
       type: "model",
       id: "claude-sonnet-main",
       display_name: "DeepSeek 主力",
-      description: "claude-sonnet-main",
+      description: "DeepSeek · deepseek-chat",
       created_at: "2024-01-01T00:00:00Z",
       supports1m: true,
     },
@@ -690,14 +692,12 @@ test("⑧ GET /v1/models：本地包装 id/display_name/description/supports1m�
       type: "model",
       id: "claude-opus-kimi",
       display_name: "Kimi K2",
-      description: "claude-opus-kimi",
       created_at: "2024-01-01T00:00:00Z",
     },
     {
       type: "model",
       id: "claude-haiku-broken",
       display_name: "claude-haiku-broken",
-      description: "claude-haiku-broken",
       created_at: "2024-01-01T00:00:00Z",
     },
   ]);
@@ -705,6 +705,25 @@ test("⑧ GET /v1/models：本地包装 id/display_name/description/supports1m�
   assert.equal(listing.first_id, "claude-sonnet-main");
   assert.equal(listing.last_id, "claude-haiku-broken");
   assert.equal(upstream.requests.length, 0, "模型发现是纯本地包装，不请求上游");
+});
+
+test("⑧b modelsResponse：描述裁剪空白、超长截断，空白描述不带键", async () => {
+  const { modelsResponse } = await import("../core/gateway/models/index.ts");
+  const listing = modelsResponse([
+    { name: "claude-a", descriptionOverride: "  Kimi · kimi-k2  " },
+    { name: "claude-b", descriptionOverride: "x".repeat(150) },
+    { name: "claude-c", descriptionOverride: "   " },
+    { name: "claude-d" },
+  ]) as { data: Array<Record<string, unknown>> };
+
+  assert.equal(listing.data[0]?.description, "Kimi · kimi-k2", "首尾空白裁剪");
+  assert.equal(
+    listing.data[1]?.description,
+    `${"x".repeat(100)}…`,
+    "超过 100 字符截断并加省略号",
+  );
+  assert.ok(!("description" in (listing.data[2] ?? {})), "纯空白描述不带键");
+  assert.ok(!("description" in (listing.data[3] ?? {})), "未填描述不带键");
 });
 
 // ---------- ⑨ 预热探针 ----------

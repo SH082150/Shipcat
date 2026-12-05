@@ -16,6 +16,7 @@ import {
   add,
   type AddProviderInput,
 } from "../core/archive/providers/index.ts";
+import { claudePaths } from "../core/archive/paths/index.ts";
 import {
   addEntry,
   create,
@@ -137,11 +138,80 @@ test("create（advanced）：三件套写入、scheme 缺省 bearer", () => {
     assert.equal(sidecar.port, 8787);
     assert.equal(sidecar.gatewayToken, "tok");
     assert.equal(sidecar.gatewayAuthScheme, "bearer");
+    assert.deepEqual(sidecar.claude, { modelDiscoveryEnabled: true }, "高级配置默认打开模型发现");
 
     const profile = get("网关主力", { home });
     if (profile.mode !== "advanced") assert.fail("应为 advanced");
     assert.equal(profile.port, 8787);
     assert.equal(profile.gatewayToken, "tok");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("create（advanced）：透传块显式给 modelDiscoveryEnabled 时以用户为准", () => {
+  const home = makeHome();
+  try {
+    const entry = create(
+      {
+        name: "关闭发现",
+        mode: "advanced",
+        port: 8790,
+        gatewayToken: "tok",
+        claude: { modelDiscoveryEnabled: false, customKey: 1 },
+      },
+      { home },
+    );
+    const profile = get(entry.id, { home });
+    assert.deepEqual(profile.claude, { modelDiscoveryEnabled: false, customKey: 1 });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("ensureAdvancedDiscoveryDefault：给缺失键的高级档案补开发现并重同步，显式值不动", async () => {
+  const { ensureAdvancedDiscoveryDefault } = await import("../core/archive/profiles/index.ts");
+  const home = makeHome();
+  try {
+    add(deepseek, { home });
+    const legacy = create(
+      { name: "老档案", mode: "advanced", port: 8791, gatewayToken: "tok" },
+      { home },
+    );
+    const off = create(
+      {
+        name: "显式关闭",
+        mode: "advanced",
+        port: 8792,
+        gatewayToken: "tok",
+        claude: { modelDiscoveryEnabled: false },
+      },
+      { home },
+    );
+    const std = create({ name: "标准", mode: "standard" }, { home });
+
+    // 模拟老版本留下的 sidecar：透传块里没有这个键。
+    const dir = profilesDir(home);
+    const legacyFile = join(dir, `${legacy.id}.json`);
+    const legacySidecar = JSON.parse(readFileSync(legacyFile, "utf8"));
+    delete legacySidecar.claude;
+    writeFileSync(legacyFile, JSON.stringify(legacySidecar));
+
+    assert.equal(ensureAdvancedDiscoveryDefault({ home }), 1, "只补缺失键的高级档案");
+
+    const patched = JSON.parse(readFileSync(legacyFile, "utf8"));
+    assert.deepEqual(patched.claude, { modelDiscoveryEnabled: true });
+    const claudeFile = JSON.parse(
+      readFileSync(join(claudePaths(home).configLibrary, `${legacy.id}.json`), "utf8"),
+    );
+    assert.equal(claudeFile.modelDiscoveryEnabled, true, "Claude 侧文件同步补上");
+
+    const offSidecar = JSON.parse(readFileSync(join(dir, `${off.id}.json`), "utf8"));
+    assert.deepEqual(offSidecar.claude, { modelDiscoveryEnabled: false }, "显式关闭的不动");
+    const stdSidecar = JSON.parse(readFileSync(join(dir, `${std.id}.json`), "utf8"));
+    assert.equal(stdSidecar.claude, undefined, "标准配置不补");
+
+    assert.equal(ensureAdvancedDiscoveryDefault({ home }), 0, "迁移幂等");
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

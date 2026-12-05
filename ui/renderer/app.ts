@@ -1622,6 +1622,7 @@ function readModelForm(scope: HTMLElement): ModelInput {
   return {
     name: input("modelName")?.value.replace(/\s+/g, "") ?? "",
     labelOverride: input("labelOverride")?.value.trim() || undefined,
+    descriptionOverride: input("descriptionOverride")?.value.trim() || undefined,
     supports1m: checked("supports1m"),
     prefer1m: checked("prefer1m"),
     anthropicFamilyTier: input("anthropicFamilyTier")?.value || undefined,

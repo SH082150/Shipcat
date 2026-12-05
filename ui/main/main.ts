@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
 import type { Tray } from "electron";
 import { registerCoreIpc } from "./ipc.ts";
+import * as core from "../../core/index.ts";
 import { GatewayService } from "./services/gateway.ts";
 import { LimitService } from "./services/limit.ts";
 import { NotificationService } from "./services/notifications.ts";
@@ -324,6 +325,14 @@ app.whenReady().then(async () => {
   const preferences = await loadPreferences();
   backgroundMode = preferences.backgroundOnClose;
   hideDockMode = preferences.hideDock;
+
+  // 一次性迁移：给高级档案的透传块补 modelDiscoveryEnabled（模型描述下发的前提）。
+  try {
+    const patched = core.profiles.ensureAdvancedDiscoveryDefault();
+    if (patched > 0) console.log(`已为 ${patched} 个高级档案补开模型发现（modelDiscoveryEnabled）`);
+  } catch (error) {
+    console.error("模型发现迁移失败:", error);
+  }
 
   // 用量服务：自建文件库（Layer 1 / Layer 2），启动时先跑一轮并开启常驻时钟。
   // 即使初始化失败，也要注册其余 IPC，避免设置/供应商页一起不可用。

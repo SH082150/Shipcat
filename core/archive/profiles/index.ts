@@ -108,6 +108,8 @@ export interface ProfileEntryInput {
   /** Claude 侧模型 ID（routeId 规则：含 claude/anthropic、无厂商名…）。 */
   readonly name: string;
   readonly labelOverride?: string;
+  /** 模型选择器里标题下的描述（仅高级配置经网关下发）。 */
+  readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: ModelTier;
@@ -370,6 +372,7 @@ function assertWritable(profile: HarborProfile): void {
 function buildEntry(input: ProfileEntryInput): Record<string, unknown> {
   const out: Record<string, unknown> = { name: input.name };
   if (input.labelOverride !== undefined) out.labelOverride = input.labelOverride;
+  if (input.descriptionOverride !== undefined) out.descriptionOverride = input.descriptionOverride;
   if (input.supports1m !== undefined) out.supports1m = input.supports1m;
   if (input.prefer1m !== undefined) out.prefer1m = input.prefer1m;
   if (input.anthropicFamilyTier !== undefined) out.anthropicFamilyTier = input.anthropicFamilyTier;
@@ -498,7 +501,9 @@ export function create(input: CreateProfileInput, opts?: ProfilesOptions): Creat
       gatewayAuthScheme: scheme,
       inferenceModels: models,
     };
-    if (input.claude !== undefined) sidecar.claude = input.claude;
+    // 高级配置默认打开模型发现，Desktop 才会读网关 /v1/models 里的描述；
+    // 透传块显式给了别的值（如 false）时以用户为准。
+    sidecar.claude = { modelDiscoveryEnabled: true, ...(input.claude ?? {}) };
   }
 
   const id = randomUUID();
@@ -529,6 +534,39 @@ export function create(input: CreateProfileInput, opts?: ProfilesOptions): Creat
 /** 列表：按 _meta 顺序返回全部条目（纯索引，不读 sidecar；带 mode 走 detailList）。 */
 export function list(opts?: ProfilesOptions): MetaEntry[] {
   return [...readMeta(opts).entries];
+}
+
+/**
+ * 一次性迁移：给缺少 modelDiscoveryEnabled 的高级档案补进透传块（默认 true），
+ * 并重新同步 Claude 侧文件。用户显式写过（含 false）的不动；想关闭请在透传块
+ * 里把它设为 false，删除键会在下次启动时被重新补上。返回补写的档案数。
+ */
+export function ensureAdvancedDiscoveryDefault(opts?: ProfilesOptions): number {
+  const meta = readMeta(opts);
+  let patched = 0;
+  for (const entry of meta.entries) {
+    let profile: HarborProfile;
+    try {
+      profile = readSidecar(entry.id, opts);
+    } catch {
+      continue; // 单个档案损坏不阻塞启动迁移
+    }
+    if (profile.mode !== "advanced") continue;
+    if (profile.claude !== undefined && "modelDiscoveryEnabled" in profile.claude) continue;
+    const updated: HarborProfile = {
+      ...profile,
+      claude: { modelDiscoveryEnabled: true, ...(profile.claude ?? {}) },
+    };
+    writeSidecar(
+      entry.id,
+      updated,
+      updated.inferenceModels as unknown as readonly Record<string, unknown>[],
+      opts,
+    );
+    syncClaudeProfile(entry.id, entry.name, updated, opts);
+    patched += 1;
+  }
+  return patched;
 }
 
 /** 带 mode 的列表：逐条读 sidecar 补充 mode；sidecar 损坏抛 ARCHIVE_CORRUPT。 */

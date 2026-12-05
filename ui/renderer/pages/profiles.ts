@@ -20,6 +20,7 @@ export type MaxEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export interface ProfileModelDraft {
   readonly name: string;
   readonly labelOverride?: string;
+  readonly descriptionOverride?: string;
   readonly provider?: string;
   readonly providerName?: string;
   readonly upstreamModel?: string;
@@ -99,6 +100,7 @@ const ADVANCED_PROFILE: ProfileDraft = {
     {
       name: "claude-sonnet-gateway",
       labelOverride: "DeepSeek 主力",
+      descriptionOverride: "DeepSeek · deepseek-chat · 1M",
       providerName: "DeepSeek",
       upstreamModel: "deepseek-chat",
       anthropicFamilyTier: "sonnet",
@@ -205,6 +207,7 @@ interface Copy {
   readonly notFoundBody: string;
   readonly modelId: string;
   readonly labelOverride: string;
+  readonly descriptionOverride: string;
   readonly provider: string;
   readonly upstreamModel: string;
   readonly supports1m: string;
@@ -268,6 +271,7 @@ const COPY: Record<Language, Copy> = {
     notFoundBody: "档案可能已被删除，或链接中的 ID 不正确。",
     modelId: "模型 ID",
     labelOverride: "显示名称",
+    descriptionOverride: "描述",
     provider: "供应商",
     upstreamModel: "上游模型",
     supports1m: "支持 1M 上下文",
@@ -333,6 +337,7 @@ const COPY: Record<Language, Copy> = {
     notFoundBody: "It may have been removed, or the ID in the link is incorrect.",
     modelId: "Model ID",
     labelOverride: "Label override",
+    descriptionOverride: "Description",
     provider: "Provider",
     upstreamModel: "Upstream model",
     supports1m: "Supports 1M context",
@@ -560,6 +565,7 @@ export function renderAddModelEntry(index: number, language: Language, providers
     <div class="profile-model-body">
       ${fieldRow(copy.modelId, "modelName", "", false)}
       ${fieldRow(copy.labelOverride, "labelOverride", "", false)}
+      ${fieldRow(copy.descriptionOverride, "descriptionOverride", "", false)}
       <label class="profile-field-row">
         <span class="profiles-gutter profile-field-grid">
           <span class="profile-field-label">${escapeHtml(copy.provider)}</span>
@@ -887,6 +893,7 @@ function renderModel(
     <div class="profile-model-body">
       ${fieldRow(copy.modelId, "modelName", model.name, disabled)}
       ${fieldRow(copy.labelOverride, "labelOverride", model.labelOverride ?? "", disabled)}
+      ${fieldRow(copy.descriptionOverride, "descriptionOverride", model.descriptionOverride ?? "", disabled)}
       ${profile.mode !== "readOnly" ? providerSelectRow(copy, providers, model.provider ?? "", disabled) : ""}
       ${profile.mode === "advanced" ? fieldRow(copy.upstreamModel, "upstreamModel", model.upstreamModel ?? "", disabled) : ""}
       ${switchRow(copy.supports1m, "supports1m", model.supports1m === true, disabled)}

@@ -15,18 +15,21 @@ const DESCRIPTION_MAX_CHARS = 100;
 export function modelsResponse(entries: readonly ModelEntryLike[]): object {
   const data = entries.map((entry) => {
     const label = entry.labelOverride ?? entry.name;
-    // description 缺省用假名，不用 labelOverride。
-    const description =
-      entry.name.length > DESCRIPTION_MAX_CHARS
-        ? `${entry.name.slice(0, DESCRIPTION_MAX_CHARS)}…`
-        : entry.name;
+    // 描述只写用户填的 descriptionOverride：Desktop 凭它显示标题下的小字；
+    // 不带 description 时 Desktop 按 id 里的档位词套官方文案（用户没填就保持这样）。
+    const custom = entry.descriptionOverride?.trim();
     const item: Record<string, unknown> = {
       type: "model",
       id: entry.name,
       display_name: label,
-      description,
       created_at: "2024-01-01T00:00:00Z",
     };
+    if (custom !== undefined && custom.length > 0) {
+      item.description =
+        custom.length > DESCRIPTION_MAX_CHARS
+          ? `${custom.slice(0, DESCRIPTION_MAX_CHARS)}…`
+          : custom;
+    }
     if (entry.supports1m === true) item.supports1m = true;
     return item;
   });

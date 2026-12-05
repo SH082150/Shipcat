@@ -22,15 +22,15 @@ export class GenerateError extends Error {
   }
 }
 
-/** 高级配置条目 → Desktop 条目：删掉 provider + upstreamModel。 */
+/** 高级配置条目 → Desktop 条目：删掉 provider + upstreamModel；descriptionOverride 只经网关下发。 */
 function advancedEntryOf(entry: AdvancedModelEntry): Record<string, unknown> {
-  const { provider: _provider, upstreamModel: _upstreamModel, ...rest } = entry;
+  const { provider: _provider, upstreamModel: _upstreamModel, descriptionOverride: _description, ...rest } = entry;
   return { ...rest };
 }
 
-/** 标准配置条目 → Desktop 条目：删掉 provider。 */
+/** 标准配置条目 → Desktop 条目：删掉 provider；descriptionOverride 只经网关下发。 */
 function standardEntryOf(entry: StandardModelEntry): Record<string, unknown> {
-  const { provider: _provider, ...rest } = entry;
+  const { provider: _provider, descriptionOverride: _description, ...rest } = entry;
   return { ...rest };
 }
 

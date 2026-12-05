@@ -37,6 +37,8 @@ export interface ModelEntry {
   readonly name: string;
   /** 模型选择器里显示的名字；留空时 Desktop 自动格式化。 */
   readonly labelOverride?: string;
+  /** 模型选择器里标题下的描述；仅高级配置经网关 /v1/models 下发，不写入 Desktop profile。 */
+  readonly descriptionOverride?: string;
   /** 提供 1M 上下文变体。 */
   readonly supports1m?: boolean;
   /** 只显示 1M 选项（依赖 supports1m）。 */

@@ -29,6 +29,7 @@ function mapModels(profile: HarborProfile, names: Map<string, string>): ModelEnt
     return {
       name: model.name,
       ...(raw.labelOverride === undefined ? {} : { labelOverride: String(raw.labelOverride) }),
+      ...(raw.descriptionOverride === undefined ? {} : { descriptionOverride: String(raw.descriptionOverride) }),
       ...(raw.supports1m === undefined ? {} : { supports1m: Boolean(raw.supports1m) }),
       ...(raw.prefer1m === undefined ? {} : { prefer1m: Boolean(raw.prefer1m) }),
       ...(raw.anthropicFamilyTier === undefined ? {} : { anthropicFamilyTier: String(raw.anthropicFamilyTier) }),
@@ -91,6 +92,7 @@ function modelInput(input: ModelInput): Record<string, unknown> {
   return {
     name: input.name,
     ...(input.labelOverride === undefined ? {} : { labelOverride: input.labelOverride }),
+    ...(input.descriptionOverride === undefined ? {} : { descriptionOverride: input.descriptionOverride }),
     ...(input.supports1m === undefined ? {} : { supports1m: input.supports1m }),
     ...(input.prefer1m === undefined ? {} : { prefer1m: input.prefer1m }),
     ...(input.anthropicFamilyTier === undefined ? {} : { anthropicFamilyTier: input.anthropicFamilyTier }),

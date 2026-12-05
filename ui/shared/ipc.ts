@@ -51,6 +51,8 @@ export type GatewayAuthScheme = "x-api-key" | "bearer";
 export interface ModelEntry {
   readonly name: string;
   readonly labelOverride?: string;
+  /** 模型选择器里标题下的描述（仅高级配置经网关下发）。 */
+  readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: string;
@@ -67,6 +69,7 @@ export interface ModelEntry {
 export interface ModelInput {
   readonly name: string;
   readonly labelOverride?: string;
+  readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: string;

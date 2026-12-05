@@ -354,6 +354,7 @@ test("profiles v2 详情：模型项可展开并包含按模式显示的字段",
   for (const field of [
     "modelName",
     "labelOverride",
+    "descriptionOverride",
     "provider",
     "upstreamModel",
     "supports1m",
@@ -376,6 +377,7 @@ test("profiles v2 详情：模型项可展开并包含按模式显示的字段",
 
   const standardHtml = renderDetail(context("zh"), standard.id);
   assert.ok(selectTag(standardHtml, "provider").length > 0, "标准配置需要展示供应商");
+  assert.ok(inputTag(standardHtml, "descriptionOverride").length > 0, "标准配置也保留描述字段（切高级后生效）");
   assert.equal(inputTag(standardHtml, "upstreamModel"), "", "标准配置没有上游模型字段");
   assert.equal(inputTag(standardHtml, "port"), "", "标准配置没有网关端口字段");
   assert.doesNotMatch(standardHtml, /data-field="gatewayToken"/);
