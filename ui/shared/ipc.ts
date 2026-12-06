@@ -352,18 +352,10 @@ export interface LimitTestResultDto {
   readonly error?: string;
 }
 
-export interface NotificationThresholdsDto {
-  readonly reminder: number | null;
-  readonly warning: number | null;
-}
-
-export interface NotificationSettingsDto {
+/** 自适应用量提醒设置（设置页「通知」章节使用）。 */
+export interface TokenLimitSettingsDto {
   readonly enabled: boolean;
-  readonly quota: {
-    readonly remainingPercent: NotificationThresholdsDto;
-    /** 只比较 balance.amount，不换算币种。 */
-    readonly balance: NotificationThresholdsDto;
-  };
+  readonly warningPercent: number;
 }
 
 /** 用量采集来源（设置页「用量」章节使用）。 */
@@ -438,13 +430,9 @@ export const CHANNELS = {
     view: "claude-harbor:limit:view",
     changed: "claude-harbor:limit:changed",
   },
-  notifications: {
-    get: "claude-harbor:notifications:get",
-    save: "claude-harbor:notifications:save",
-    test: "claude-harbor:notifications:test",
-    setLanguage: "claude-harbor:notifications:set-language",
-    navigate: "claude-harbor:notifications:navigate",
-    consumeNavigation: "claude-harbor:notifications:consume-navigation",
+  tokenLimit: {
+    get: "claude-harbor:token-limit:get",
+    save: "claude-harbor:token-limit:save",
   },
   dialog: {
     pickDirectory: "claude-harbor:dialog:pick-directory",
@@ -509,13 +497,9 @@ export interface CoreBridge {
     view(input: LimitViewQueryDto): Promise<AppResult<LimitViewDto>>;
     onChanged(callback: (profileId: string) => void): () => void;
   };
-  readonly notifications: {
-    get(): Promise<AppResult<NotificationSettingsDto>>;
-    save(input: NotificationSettingsDto): Promise<AppResult<NotificationSettingsDto>>;
-    test(): Promise<AppResult<void>>;
-    setLanguage(language: "zh" | "en"): Promise<void>;
-    onNavigate(callback: (profileId: string) => void): () => void;
-    consumeNavigation(): Promise<AppResult<string | null>>;
+  readonly tokenLimit: {
+    get(): Promise<AppResult<TokenLimitSettingsDto>>;
+    save(input: TokenLimitSettingsDto): Promise<AppResult<TokenLimitSettingsDto>>;
   };
   readonly dialog: {
     pickDirectory(): Promise<AppResult<string | null>>;

@@ -29,6 +29,8 @@ export interface HarborPaths {
   readonly notificationsDir: string;
   /** 额度通知去重状态。 */
   readonly quotaNotificationState: string;
+  /** Desktop 状态栏程序读取的文案文件（第一行即状态行）。 */
+  readonly statusLineFile: string;
 }
 
 /** Claude 侧（Desktop configLibrary）的全部路径。 */
@@ -56,6 +58,7 @@ export function harborPaths(home: string = resolveHome(), opts?: PlatformOptions
     limitProfilesMeta: join(limitProfilesDir, "_meta.json"),
     notificationsDir,
     quotaNotificationState: join(notificationsDir, "quota-state.json"),
+    statusLineFile: join(harborHome, "status-line.txt"),
   };
 }
 

@@ -482,7 +482,6 @@ export function registerCoreIpc(
       }
       core.limitProfiles.remove(id);
       limitService?.remove(id);
-      core.notifications.clearQuotaNotificationProfile(id);
     }),
   );
   ipcMain.handle(CHANNELS.limitProfiles.test, (_event, input: unknown) =>
@@ -572,7 +571,6 @@ export function registerCoreIpc(
       if (limitProfile !== null) {
         core.limitProfiles.remove(limitProfile.entry.id);
         limitService?.remove(limitProfile.entry.id);
-        core.notifications.clearQuotaNotificationProfile(limitProfile.entry.id);
       }
       return result;
     }),

@@ -41,6 +41,7 @@ import type {
   ProfilesMeta,
   Provider,
   StandardModelEntry,
+  TokenLimitSpec,
 } from "../../types.ts";
 
 /** 调用选项：可注入 home（测试/ --home 全局选项），缺省 resolveHome()（见 core/platform）。 */
@@ -290,7 +291,67 @@ function sidecarOf(
   }
   out.inferenceModels = models;
   if (profile.claude !== undefined) out.claude = profile.claude;
+  if (profile.tokenLimit !== undefined) out.tokenLimit = profile.tokenLimit;
   return out;
+}
+
+/**
+ * 写入/清除系统的 token 限额（主进程按额度数据计算后调用）。
+ *
+ * spec 为 null 时移除字段（等同未配置）；写入后重新同步 Claude 侧文件。
+ * 返回是否有变化。
+ */
+export function setTokenLimit(
+  idOrName: string,
+  spec: TokenLimitSpec | null,
+  opts?: ProfilesOptions,
+): boolean {
+  const meta = readMeta(opts);
+  const entry = resolveEntry(meta, idOrName);
+  const profile = readSidecar(entry.id, opts);
+  assertWritable(profile);
+  const current = profile.tokenLimit;
+  if (spec === null) {
+    if (current === undefined) return false;
+    const { tokenLimit: _limit, ...rest } = profile;
+    const updated = rest as HarborProfile;
+    writeSidecar(
+      entry.id,
+      updated,
+      updated.inferenceModels as unknown as readonly Record<string, unknown>[],
+      opts,
+    );
+    syncClaudeProfile(entry.id, entry.name, updated, opts);
+    return true;
+  }
+  if (
+    !Number.isInteger(spec.maxTokens) ||
+    spec.maxTokens <= 0 ||
+    !Number.isInteger(spec.windowHours) ||
+    spec.windowHours <= 0 ||
+    !Number.isInteger(spec.warningPercent) ||
+    spec.warningPercent < 1 ||
+    spec.warningPercent > 100
+  ) {
+    throw new ProfilesError("VALIDATION", "token 限额参数不合法（需为正整数，预警百分比 1–100）");
+  }
+  if (
+    current !== undefined &&
+    current.maxTokens === spec.maxTokens &&
+    current.windowHours === spec.windowHours &&
+    current.warningPercent === spec.warningPercent
+  ) {
+    return false;
+  }
+  const updated: HarborProfile = { ...profile, tokenLimit: spec };
+  writeSidecar(
+    entry.id,
+    updated,
+    updated.inferenceModels as unknown as readonly Record<string, unknown>[],
+    opts,
+  );
+  syncClaudeProfile(entry.id, entry.name, updated, opts);
+  return true;
 }
 
 /** 写 sidecar（调用方已保证父目录存在）；透传块可能含自定义凭证，统一按敏感档案处理。 */
@@ -557,6 +618,63 @@ export function ensureAdvancedDiscoveryDefault(opts?: ProfilesOptions): number {
       ...profile,
       claude: { modelDiscoveryEnabled: true, ...(profile.claude ?? {}) },
     };
+    writeSidecar(
+      entry.id,
+      updated,
+      updated.inferenceModels as unknown as readonly Record<string, unknown>[],
+      opts,
+    );
+    syncClaudeProfile(entry.id, entry.name, updated, opts);
+    patched += 1;
+  }
+  return patched;
+}
+
+/**
+ * 状态栏开关：给全部高级档案的透传块写入或移除 sessionStatusLine。
+ *
+ * command 非空 = 开启：统一写成 { command }（设置项拥有这个键，覆盖旧值）；
+ * command 为 null = 关闭：只移除 command 等于 managedCommand 的条目——
+ * 用户自己手写的其他状态栏程序不动。返回改动的档案数。
+ */
+export function setStatusLineCommand(
+  command: string | null,
+  managedCommand: string,
+  opts?: ProfilesOptions,
+): number {
+  const meta = readMeta(opts);
+  let patched = 0;
+  for (const entry of meta.entries) {
+    let profile: HarborProfile;
+    try {
+      profile = readSidecar(entry.id, opts);
+    } catch {
+      continue;
+    }
+    if (profile.mode !== "advanced") continue;
+    const current = profile.claude?.sessionStatusLine;
+    let nextClaude: Record<string, unknown> | null = null;
+    if (command !== null) {
+      const desired = { command };
+      if (JSON.stringify(current) === JSON.stringify(desired)) continue;
+      nextClaude = { ...(profile.claude ?? {}), sessionStatusLine: desired };
+    } else {
+      const isOurs =
+        current !== null &&
+        typeof current === "object" &&
+        !Array.isArray(current) &&
+        (current as Record<string, unknown>).command === managedCommand;
+      if (!isOurs) continue;
+      nextClaude = { ...(profile.claude ?? {}) };
+      delete nextClaude.sessionStatusLine;
+    }
+    const updated: HarborProfile =
+      Object.keys(nextClaude).length === 0
+        ? (() => {
+            const { claude: _claude, ...rest } = profile;
+            return rest as HarborProfile;
+          })()
+        : ({ ...profile, claude: nextClaude } as HarborProfile);
     writeSidecar(
       entry.id,
       updated,

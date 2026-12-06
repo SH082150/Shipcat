@@ -24,19 +24,18 @@ export type {
 export { sumQuotaRange } from "./windows.ts";
 export type { QuotaRange } from "./windows.ts";
 export * as script from "./script/index.ts";
+export { remainingPercentOf } from "./remaining.ts";
 export {
-  createQuotaNotificationState,
-  evaluateQuotaNotifications,
-  normalizeQuotaNotificationState,
-  remainingPercentOf,
-  removeQuotaNotificationProfile,
-} from "./notifications.ts";
-export type {
-  QuotaNotificationEvaluation,
-  QuotaNotificationEvent,
-  QuotaNotificationProfileState,
-  QuotaNotificationRuleState,
-  QuotaNotificationSeverity,
-  QuotaNotificationState,
-  QuotaNotificationTargetState,
-} from "./notifications.ts";
+  alignDesktopTokenCounter,
+  computeTokenLimit,
+  TOKEN_LIMIT_KEYS,
+  TOKEN_LIMIT_IDLE_MAX_TOKENS,
+  fiveHourUsedPercent,
+} from "./tokenlimit.ts";
+export type { ComputeTokenLimitInput, DesktopTokenCounter, TokenLimitSettings } from "./tokenlimit.ts";
+export {
+  renderStatusLine,
+  STATUS_LINE_COMMAND,
+  STATUS_LINE_MAX_CHARS,
+  writeStatusLineFile,
+} from "./statusline.ts";

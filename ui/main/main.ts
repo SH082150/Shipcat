@@ -7,7 +7,7 @@ import { registerCoreIpc } from "./ipc.ts";
 import * as core from "../../core/index.ts";
 import { GatewayService } from "./services/gateway.ts";
 import { LimitService } from "./services/limit.ts";
-import { NotificationService } from "./services/notifications.ts";
+import { TokenLimitService } from "./services/tokenlimit.ts";
 import { run, ServiceError } from "./services/errors.ts";
 import {
   loadSettings,
@@ -63,8 +63,7 @@ let tray: Tray | null = null;
 let usageService: UsageService | null = null;
 let monitorService: MonitorService | null = null;
 let limitService: LimitService | null = null;
-let notificationService: NotificationService | null = null;
-let pendingLimitProfileId: string | null = null;
+let tokenLimitService: TokenLimitService | null = null;
 let backgroundMode = false;
 let hideDockMode = false;
 let isQuitting = false;
@@ -184,6 +183,18 @@ function createWindow(): void {
   });
 }
 
+ipcMain.handle(CHANNELS.tokenLimit.get, () => run(() => loadSettings().tokenLimit));
+
+ipcMain.handle(CHANNELS.tokenLimit.save, (_event, input: unknown) =>
+  run(() => {
+    const current = loadSettings();
+    const tokenLimit = normalizeSettings({ ...current, tokenLimit: input }).tokenLimit;
+    const saved = saveSettings({ ...current, tokenLimit }).tokenLimit;
+    void tokenLimitService?.sync();
+    return saved;
+  }),
+);
+
 ipcMain.handle(THEME_CHANNELS.get, () => nativeTheme.themeSource);
 ipcMain.handle(THEME_CHANNELS.set, (_event, mode: unknown) => {
   if (typeof mode !== "string" || !THEME_SOURCES.has(mode)) {
@@ -245,37 +256,6 @@ ipcMain.handle(SYSTEM_CHANNELS.setHideDock, async (_event, value: unknown) => {
   await savePreferences({ hideDock: hideDockMode });
   return hideDockMode;
 });
-
-ipcMain.handle(CHANNELS.notifications.get, () => run(() => loadSettings().notifications));
-
-ipcMain.handle(CHANNELS.notifications.save, (_event, input: unknown) =>
-  run(() => {
-    const current = loadSettings();
-    const notifications = normalizeSettings({ ...current, notifications: input }).notifications;
-    return saveSettings({ ...current, notifications }).notifications;
-  }),
-);
-
-ipcMain.handle(CHANNELS.notifications.test, () =>
-  run(() => {
-    if (notificationService === null) {
-      throw new ServiceError("UNAVAILABLE", "通知服务尚未就绪。");
-    }
-    notificationService.sendTest();
-  }),
-);
-
-ipcMain.handle(CHANNELS.notifications.setLanguage, (_event, value: unknown) => {
-  if (value === "zh" || value === "en") notificationService?.setLanguage(value);
-});
-
-ipcMain.handle(CHANNELS.notifications.consumeNavigation, () =>
-  run(() => {
-    const profileId = pendingLimitProfileId;
-    pendingLimitProfileId = null;
-    return profileId;
-  }),
-);
 
 ipcMain.handle(WEATHER_CHANNEL, async () => {
   if (weatherCache && Date.now() - weatherCache.at < 10 * 60_000) return weatherCache.value;
@@ -348,17 +328,10 @@ app.whenReady().then(async () => {
     console.error("Failed to create monitor service:", error);
     monitorService = null;
   }
-  notificationService = new NotificationService((profileId) => {
-    pendingLimitProfileId = profileId;
-    showMainWindow();
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-        window.webContents.send(CHANNELS.notifications.navigate, profileId);
-      }
-    }
-  });
   limitService = new LimitService({
-    onFresh: (event) => notificationService?.handleFresh(event),
+    onFresh: () => {
+      void tokenLimitService?.sync();
+    },
     onChanged: (profileId) => {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
@@ -366,6 +339,13 @@ app.whenReady().then(async () => {
         }
       }
     },
+  });
+  // 自适应用量提醒：网关启动时检查一次，每次额度刷新后再同步。
+  tokenLimitService = new TokenLimitService({
+    getOutcome: (id) => limitService!.get(id),
+  });
+  gateway.onStatus((status) => {
+    if (status.running) void tokenLimitService?.sync();
   });
   registerCoreIpc(gateway, usageService, monitorService, limitService);
   limitService.start();
@@ -408,8 +388,6 @@ app.on("before-quit", () => {
   monitorService = null;
   limitService?.dispose();
   limitService = null;
-  notificationService = null;
-  pendingLimitProfileId = null;
 });
 
 app.on("window-all-closed", () => {

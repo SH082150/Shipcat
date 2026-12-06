@@ -47,6 +47,7 @@ import {
   providersApi,
   syncApi,
   usageApi,
+  tokenLimitApi,
 } from "./api/core.ts";
 import { createSyncModal } from "./sync/sync-modal.ts";
 import type { SyncDecisions, SyncPlan } from "../../core/sync/index.ts";
@@ -111,7 +112,7 @@ import {
 import { renderMonitorPage } from "./pages/monitor.ts";
 import { mountMonitorView, unmountMonitorView } from "./pages/monitor-view.ts";
 import type { UsageViewState } from "./pages/usage.ts";
-import type { NotificationSettingsDto, UsageViewDto, UsageViewQuery } from "../shared/ipc.ts";
+import type { TokenLimitSettingsDto, UsageViewDto, UsageViewQuery } from "../shared/ipc.ts";
 import type { PageContext } from "./pages/types.ts";
 
 import { createSettingsModal } from "./settings/settings.ts";
@@ -149,26 +150,6 @@ interface ClaudeHarborBridge {
     }): Promise<{
       ok: boolean;
       value?: { timezone: string; syncIntervalMinutes: number };
-      error?: { message?: string };
-    }>;
-  };
-  notifications?: {
-    get?(): Promise<{
-      ok: boolean;
-      value?: NotificationSettingsDto;
-      error?: { message?: string };
-    }>;
-    save?(settings: NotificationSettingsDto): Promise<{
-      ok: boolean;
-      value?: NotificationSettingsDto;
-      error?: { message?: string };
-    }>;
-    test?(): Promise<{ ok: boolean; error?: { message?: string } }>;
-    setLanguage?(language: "zh" | "en"): Promise<void>;
-    onNavigate?(callback: (profileId: string) => void): (() => void) | void;
-    consumeNavigation?(): Promise<{
-      ok: boolean;
-      value?: string | null;
       error?: { message?: string };
     }>;
   };
@@ -247,10 +228,6 @@ let route: Route = parseRoute(window.location.hash);
 let page: PageId = route.page;
 let language: Language = readLanguage();
 let translator: Translator = createTranslator(language);
-void bridge?.notifications?.setLanguage?.(language);
-bridge?.notifications?.onNavigate?.(() => {
-  location.hash = "#monitor";
-});
 let userIdentity = readUserIdentity();
 let localClientInfo: ClientInfo = readClientInfo();
 let clientInfo: ClientInfo = withCustomName(localClientInfo);
@@ -1561,7 +1538,6 @@ function setLanguage(value: unknown): void {
   language = value;
   translator = createTranslator(language);
   persistLanguage(language);
-  void bridge?.notifications?.setLanguage?.(language);
   renderSidebarView();
   void renderWorkspace();
   syncChrome();
@@ -2095,18 +2071,28 @@ async function openSettings(detail: OpenSettingsDetail): Promise<void> {
       ? configResult.value.timezone
       : undefined;
 
-  const notificationResult = await bridge?.notifications?.get?.();
-  const notificationSettings =
-    notificationResult !== undefined && notificationResult.ok && notificationResult.value !== undefined
-      ? notificationResult.value
-      : undefined;
+
+  let tokenLimitSettings: TokenLimitSettingsDto | undefined;
+  try {
+    tokenLimitSettings = await tokenLimitApi.get();
+  } catch {
+    tokenLimitSettings = undefined;
+  }
 
   const overlay = createSettingsModal({
     language,
-    notificationSettings,
     usageSources,
     usageSyncInterval,
     usageTimezone,
+    ...(tokenLimitSettings === undefined ? {} : { tokenLimit: tokenLimitSettings }),
+    onSaveTokenLimit: async (settings) => {
+      try {
+        const value = await tokenLimitApi.save(settings);
+        return { ok: true, value };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : language === "zh" ? "保存失败。" : "Could not save." };
+      }
+    },
     onSaveUsageTimezone: async (timezone) => {
       const current = await bridge?.usage?.getConfig?.();
       if (current === undefined || !current.ok || current.value === undefined) {
@@ -2156,28 +2142,6 @@ async function openSettings(detail: OpenSettingsDetail): Promise<void> {
         return { ok: false, error: result.error?.message ?? (language === "zh" ? "保存失败。" : "Save failed.") };
       }
       return { ok: true, sources: result.value ?? sources };
-    },
-    onSaveNotificationSettings: async (settings) => {
-      const result = await bridge?.notifications?.save?.(settings);
-      if (result === undefined || !result.ok || result.value === undefined) {
-        return {
-          ok: false,
-          error: result?.error?.message ?? (language === "zh" ? "通知设置保存失败。" : "Could not save notification settings."),
-        };
-      }
-      return { ok: true, value: result.value };
-    },
-    onTestNotification: async () => {
-      const result = await bridge?.notifications?.test?.();
-      if (result === undefined) {
-        return { ok: false, error: language === "zh" ? "通知服务尚未就绪。" : "Notification service is unavailable." };
-      }
-      return result.ok
-        ? { ok: true }
-        : {
-            ok: false,
-            error: result.error?.message ?? (language === "zh" ? "通知发送失败。" : "Could not send the notification."),
-          };
     },
     initialTheme: theme.getPreference(),
     initialSection: detail.section,

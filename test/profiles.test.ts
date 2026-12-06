@@ -576,3 +576,53 @@ test("get：_meta 有条目但 sidecar 文件缺失 → ARCHIVE_CORRUPT", () => 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("token 限额：系统字段写入生成根键，透传手写同值被过滤，置空后移除", async () => {
+  const { setTokenLimit } = await import("../core/archive/profiles/index.ts");
+  const { generateDesktopProfile } = await import("../core/archive/generate/index.ts");
+  const home = makeHome();
+  try {
+    const prov = add(deepseek, { home });
+    const entry = create(
+      { name: "限额档案", mode: "advanced", port: 8795, gatewayToken: "tok" },
+      { home },
+    );
+    addEntry(entry.id, { name: "claude-sonnet-main", provider: prov.id, upstreamModel: "x" }, { home });
+
+    // 透传里手写三件套：应被过滤
+    const side = JSON.parse(readFileSync(join(profilesDir(home), entry.id + ".json"), "utf8"));
+    side.claude = {
+      ...(side.claude ?? {}),
+      inferenceMaxTokensPerWindow: 1,
+      inferenceTokenWindowHours: 99,
+      inferenceTokenWarningPercent: 5,
+    };
+    writeFileSync(join(profilesDir(home), entry.id + ".json"), JSON.stringify(side));
+
+    assert.equal(
+      setTokenLimit(entry.id, { maxTokens: 1_000_000, windowHours: 5, warningPercent: 75 }, { home }),
+      true,
+    );
+    const generated = JSON.parse(
+      readFileSync(join(claudePaths(home).configLibrary, entry.id + ".json"), "utf8"),
+    );
+    assert.equal(generated.inferenceMaxTokensPerWindow, 1_000_000);
+    assert.equal(generated.inferenceTokenWindowHours, 5);
+    assert.equal(generated.inferenceTokenWarningPercent, 75);
+    assert.equal(generated.configRecheckIntervalMinutes, 2, "热刷新固定 2 分钟");
+    // 重复写入同值不再变化
+    assert.equal(
+      setTokenLimit(entry.id, { maxTokens: 1_000_000, windowHours: 5, warningPercent: 75 }, { home }),
+      false,
+    );
+
+    assert.equal(setTokenLimit(entry.id, null, { home }), true);
+    const cleared = JSON.parse(
+      readFileSync(join(claudePaths(home).configLibrary, entry.id + ".json"), "utf8"),
+    );
+    assert.ok(!("inferenceMaxTokensPerWindow" in cleared), "移除后不再注入");
+    assert.ok(!("configRecheckIntervalMinutes" in cleared));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

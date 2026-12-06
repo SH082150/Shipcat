@@ -15,7 +15,6 @@ import type {
   SettingsTheme,
 } from "../ui/renderer/settings/settings.ts";
 
-import type { NotificationSettingsDto } from "../ui/shared/ipc.ts";
 
 type Init = Record<string, unknown>;
 
@@ -249,6 +248,10 @@ interface MountOptions {
   localUsername?: string;
   avatar?: string;
   hideDock?: boolean;
+  tokenLimit?: { enabled: boolean; warningPercent: number };
+  onSaveTokenLimit?: (
+    settings: { enabled: boolean; warningPercent: number },
+  ) => Promise<{ ok: boolean; value?: { enabled: boolean; warningPercent: number }; error?: string }>;
   pickAvatar?: () => Promise<string | null>;
   onName?: (name: string) => void;
   onAvatar?: (avatar: string) => void;
@@ -274,11 +277,6 @@ interface MountOptions {
   onSaveUsageTimezone?: (
     timezone: string,
   ) => Promise<{ ok: boolean; value?: string; error?: string }>;
-  notificationSettings?: NotificationSettingsDto;
-  onSaveNotifications?: (
-    settings: NotificationSettingsDto,
-  ) => Promise<{ ok: boolean; value?: NotificationSettingsDto; error?: string }>;
-  onTestNotification?: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 function mount(options: MountOptions = {}) {
@@ -316,11 +314,8 @@ function mount(options: MountOptions = {}) {
     ...(options.onSaveUsageTimezone
       ? { onSaveUsageTimezone: options.onSaveUsageTimezone }
       : {}),
-    ...(options.notificationSettings ? { notificationSettings: options.notificationSettings } : {}),
-    ...(options.onSaveNotifications
-      ? { onSaveNotificationSettings: options.onSaveNotifications }
-      : {}),
-    ...(options.onTestNotification ? { onTestNotification: options.onTestNotification } : {}),
+    ...(options.tokenLimit ? { tokenLimit: options.tokenLimit } : {}),
+    ...(options.onSaveTokenLimit ? { onSaveTokenLimit: options.onSaveTokenLimit } : {}),
     onThemeChange: (mode) => themes.push(mode),
     onClose: () => {
       closes += 1;
@@ -352,7 +347,6 @@ const NAV_SECTIONS = [
   ["privacy", "隐私"],
   ["usage", "用量"],
   ["system", "系统"],
-  ["notifications", "通知"],
   ["about", "关于"],
 ] as const;
 
@@ -403,7 +397,6 @@ test("initialSection 支持常规、隐私、系统、通知、关于及 client-
     ["general", "常规", "general"],
     ["privacy", "隐私", "privacy"],
     ["system", "系统", "system"],
-    ["notifications", "通知", "notifications"],
     ["about", "关于", "about"],
     ["client-info", "关于", "about"],
   ];
@@ -412,7 +405,7 @@ test("initialSection 支持常规、隐私、系统、通知、关于及 client-
     const modal = mount({ section });
     try {
       const { root } = modal;
-      const sections = ["general", "privacy", "usage", "system", "notifications", "about"] as const;
+      const sections = ["general", "privacy", "usage", "system", "about"] as const;
       const activeSection = section === "client-info" ? "about" : section;
       for (const name of sections) {
         assert.equal(
@@ -422,7 +415,7 @@ test("initialSection 支持常规、隐私、系统、通知、关于及 client-
         );
       }
       assert.equal(byRole(root, "section-title").textContent, title);
-      for (const name of ["general", "privacy", "usage", "system", "notifications", "about"] as const) {
+      for (const name of ["general", "privacy", "usage", "system", "about"] as const) {
         assert.equal(
           byRole(root, `nav-${name}`).getAttribute("aria-current"),
           name === activeNav ? "page" : "false",
@@ -497,89 +490,6 @@ test("常规页的了解更多进入关于章节，并同步菜单高亮", () =>
     assert.match(info, /0\.3\.3/);
   } finally {
     modal.cleanup();
-  }
-});
-
-test("通知页：额度子区、两级阈值即时保存、留空禁用与测试通知", async () => {
-  const saved: NotificationSettingsDto[] = [];
-  let tests = 0;
-  const modal = mount({
-    section: "notifications",
-    onSaveNotifications: async (settings) => {
-      saved.push(settings);
-      return { ok: true, value: settings };
-    },
-    onTestNotification: async () => {
-      tests += 1;
-      return { ok: true };
-    },
-  });
-  try {
-    const { root } = modal;
-    assert.equal(textOf(byRole(root, "section-title")), "通知");
-    assert.match(textOf(byRole(root, "notification-quota-section")), /额度/);
-    assert.equal(byRole(root, "notifications-enabled").getAttribute("aria-checked"), "false");
-    assert.equal(byRole(root, "notification-remainingPercent-reminder").value, "20");
-    assert.equal(byRole(root, "notification-remainingPercent-warning").value, "10");
-    assert.equal(byRole(root, "notification-balance-reminder").value, "20");
-    assert.equal(byRole(root, "notification-balance-warning").value, "10");
-
-    byRole(root, "notification-remainingPercent-reminder").value = "35";
-    byRole(root, "notification-remainingPercent-warning").value = "5";
-    byRole(root, "notification-balance-reminder").value = "";
-    byRole(root, "notification-balance-warning").value = "";
-    byRole(root, "notification-balance-warning").dispatchEvent(new FakeEvent("change"));
-    await flushFocus();
-    assert.equal(saved.length, 1);
-    assert.deepEqual(saved[0]?.quota, {
-      remainingPercent: { reminder: 35, warning: 5 },
-      balance: { reminder: null, warning: null },
-    });
-
-    byRole(root, "notifications-enabled").click();
-    await flushFocus();
-    assert.equal(saved[1]?.enabled, true);
-    byRole(root, "notification-test").click();
-    await flushFocus();
-    assert.equal(tests, 1);
-    assert.match(textOf(byRole(root, "notification-test-result")), /测试通知已发送/);
-  } finally {
-    modal.cleanup();
-  }
-});
-
-test("通知页：警告必须低于提醒，保存失败时总开关回滚", async () => {
-  const saved: NotificationSettingsDto[] = [];
-  const invalid = mount({
-    section: "notifications",
-    onSaveNotifications: async (settings) => {
-      saved.push(settings);
-      return { ok: true, value: settings };
-    },
-  });
-  try {
-    byRole(invalid.root, "notification-remainingPercent-warning").value = "25";
-    byRole(invalid.root, "notification-remainingPercent-warning").dispatchEvent(new FakeEvent("change"));
-    await flushFocus();
-    assert.equal(saved.length, 0);
-    assert.equal(byRole(invalid.root, "notification-error").hidden, false);
-    assert.match(textOf(byRole(invalid.root, "notification-error")), /警告阈值必须低于提醒阈值/);
-  } finally {
-    invalid.cleanup();
-  }
-
-  const failed = mount({
-    section: "notifications",
-    onSaveNotifications: async () => ({ ok: false, error: "磁盘不可写" }),
-  });
-  try {
-    const toggle = byRole(failed.root, "notifications-enabled");
-    toggle.click();
-    await flushFocus();
-    assert.equal(toggle.getAttribute("aria-checked"), "false");
-    assert.match(textOf(byRole(failed.root, "notification-error")), /磁盘不可写/);
-  } finally {
-    failed.cleanup();
   }
 });
 
@@ -936,6 +846,44 @@ test("用量页：展示来源路径，切换/移除/添加都会保存", async 
     tzSelect.dispatchEvent(new FakeEvent("change"));
     await settle();
     assert.deepEqual(savedTz, ["Etc/GMT-5"]);
+  } finally {
+    modal.cleanup();
+  }
+});
+
+test("通知页：自适应用量提醒开关与预警百分比（25–100）", async () => {
+  const saved: { enabled: boolean; warningPercent: number }[] = [];
+  const modal = mount({
+    section: "notifications",
+    tokenLimit: { enabled: false, warningPercent: 75 },
+    onSaveTokenLimit: async (settings) => {
+      saved.push(settings);
+      return { ok: true, value: settings };
+    },
+  });
+  try {
+    const { root } = modal;
+    assert.equal(textOf(byRole(root, "section-title")), "通知");
+    assert.equal(byRole(root, "token-limit-enabled").getAttribute("aria-checked"), "false");
+    assert.equal(byRole(root, "token-limit-percent").value, "75");
+    assert.equal(byRole(root, "token-limit-percent").disabled, true, "关闭时百分比不可编辑");
+
+    byRole(root, "token-limit-enabled").click();
+    await flushFocus();
+    assert.equal(saved[0]?.enabled, true);
+    assert.equal(byRole(root, "token-limit-percent").disabled, false);
+
+    byRole(root, "token-limit-percent").value = "90";
+    byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.deepEqual(saved[1], { enabled: true, warningPercent: 90 });
+
+    byRole(root, "token-limit-percent").value = "10";
+    byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(saved.length, 2, "越界值不保存");
+    assert.equal(byRole(root, "token-limit-percent").value, "90", "非法值回滚");
+    assert.equal(byRole(root, "token-limit-error").hidden, false);
   } finally {
     modal.cleanup();
   }

@@ -5,7 +5,7 @@
  * 时间按用量设置里的时区显示，分页行数随列表可用高度调整。
  */
 
-import { limitApi, limitProfilesApi, monitorApi, notificationsApi, usageApi } from "../api/core.ts";
+import { limitApi, limitProfilesApi, monitorApi, usageApi } from "../api/core.ts";
 import { createTranslator } from "../components/i18n.ts";
 import type { Language, Translator } from "../components/i18n.ts";
 import type {
@@ -59,7 +59,6 @@ let limitSeq = 0;
 let searchTimer: number | null = null;
 let unsubscribeUsage: (() => void) | null = null;
 let unsubscribeLimit: (() => void) | null = null;
-let unsubscribeNotification: (() => void) | null = null;
 let onDocumentClick: ((event: MouseEvent) => void) | null = null;
 let requestSeq = 0;
 
@@ -403,11 +402,13 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
   }
 
   if (window.remainingPercent !== null) {
+    // 与 Desktop 口径对齐：显示已用百分比（100 − 剩余）。
+    const usedPercent = Math.max(0, 100 - window.remainingPercent);
     head.append(
       el(
         "span",
         "limit-window-remaining",
-        t.t("monitor.limit.remainingPct", { percent: window.remainingPercent.toFixed(1) }),
+        t.t("monitor.limit.usedPct", { percent: usedPercent.toFixed(1) }),
       ),
     );
   }
@@ -446,15 +447,6 @@ async function loadLimitProfiles(): Promise<void> {
     state.limitProfilesError = null;
     const preferred = profiles.find((profile) => profile.enabled) ?? profiles[0];
     state.limitSelectedId = preferred?.id ?? "";
-    try {
-      const pending = await notificationsApi.consumeNavigation();
-      if (state === null) return;
-      if (pending !== null && profiles.some((profile) => profile.id === pending)) {
-        state.limitSelectedId = pending;
-      }
-    } catch {
-      // 导航读取失败不影响额度页；下一次通知点击会重新写入待处理项。
-    }
     renderLimitSelect();
     renderLimitBody();
     if (state.limitSelectedId.length > 0) void fetchLimit(false);
@@ -758,11 +750,6 @@ export function mountMonitorView(root: HTMLElement, lang: Language): void {
   unsubscribeLimit = limitApi.onChanged((profileId) => {
     if (state?.limitSelectedId === profileId) void fetchLimit(false, true);
   });
-  unsubscribeNotification = notificationsApi.onNavigate((profileId) => {
-    if (state?.limitProfilesLoaded !== true) return;
-    void notificationsApi.consumeNavigation().catch(() => null);
-    selectLimitProfile(profileId);
-  });
 
   void loadTimeZone();
   void loadLimitProfiles();
@@ -787,8 +774,6 @@ export function unmountMonitorView(): void {
   unsubscribeUsage = null;
   unsubscribeLimit?.();
   unsubscribeLimit = null;
-  unsubscribeNotification?.();
-  unsubscribeNotification = null;
   if (onDocumentClick !== null) {
     document.removeEventListener("click", onDocumentClick);
     onDocumentClick = null;

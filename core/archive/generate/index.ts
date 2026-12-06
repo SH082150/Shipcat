@@ -50,7 +50,17 @@ export function generateDesktopProfile(
     );
   }
 
-  const out: Record<string, unknown> = { ...(profile.claude ?? {}) };
+  // token 限额三件套是系统管理的键：透传块里手写的同值一律过滤，
+  // 真实值只来自主进程计算出的 profile.tokenLimit。
+  const passthrough: Record<string, unknown> = { ...(profile.claude ?? {}) };
+  for (const key of [
+    "inferenceMaxTokensPerWindow",
+    "inferenceTokenWindowHours",
+    "inferenceTokenWarningPercent",
+  ]) {
+    delete passthrough[key];
+  }
+  const out: Record<string, unknown> = passthrough;
   out.inferenceProvider = "gateway";
   out.inferenceCredentialKind = "static";
 
@@ -72,6 +82,7 @@ export function generateDesktopProfile(
       out.inferenceGatewayAuthScheme = "x-api-key";
     }
     out.inferenceModels = profile.inferenceModels.map(advancedEntryOf);
+    applyTokenLimit(out, profile);
     return out;
   }
 
@@ -100,5 +111,17 @@ export function generateDesktopProfile(
     out.inferenceGatewayAuthScheme = "x-api-key";
   }
   out.inferenceModels = profile.inferenceModels.map(standardEntryOf);
+  applyTokenLimit(out, profile);
   return out;
+}
+
+/** 把系统的 token 限额写进 Desktop 根键；无 tokenLimit 时不写。 */
+function applyTokenLimit(out: Record<string, unknown>, profile: HarborProfile): void {
+  const limit = profile.tokenLimit;
+  if (limit === undefined) return;
+  out.inferenceMaxTokensPerWindow = limit.maxTokens;
+  out.inferenceTokenWindowHours = limit.windowHours;
+  out.inferenceTokenWarningPercent = limit.warningPercent;
+  // 自适应用量提醒的热刷新固定 2 分钟（官方允许 2–30）。
+  out.configRecheckIntervalMinutes = 2;
 }

@@ -21,20 +21,15 @@ export interface SettingsSource {
   readonly enabled: boolean;
 }
 
-export interface QuotaNotificationThresholds {
-  readonly reminder: number | null;
-  readonly warning: number | null;
-}
-
-export interface QuotaNotificationSettings {
-  readonly remainingPercent: QuotaNotificationThresholds;
-  /** 余额只比较 amount 数值，不做币种换算。 */
-  readonly balance: QuotaNotificationThresholds;
-}
-
-export interface NotificationSettings {
+/** Desktop 状态栏：开关 + 写进高级档案透传的命令路径。 */
+export interface StatusLineSettings {
   readonly enabled: boolean;
-  readonly quota: QuotaNotificationSettings;
+}
+
+/** 自适应用量提醒：全局开关 + 预警百分比（25–100）。 */
+export interface TokenLimitSettings {
+  readonly enabled: boolean;
+  readonly warningPercent: number;
 }
 
 export interface Settings {
@@ -42,7 +37,8 @@ export interface Settings {
   readonly usage: {
     readonly sources: readonly SettingsSource[];
   };
-  readonly notifications: NotificationSettings;
+  readonly statusLine: StatusLineSettings;
+  readonly tokenLimit: TokenLimitSettings;
 }
 
 export const DEFAULT_SOURCE: SettingsSource = {
@@ -52,21 +48,17 @@ export const DEFAULT_SOURCE: SettingsSource = {
   enabled: true,
 };
 
-export function defaultNotificationSettings(): NotificationSettings {
-  return {
-    enabled: false,
-    quota: {
-      remainingPercent: { reminder: 20, warning: 10 },
-      balance: { reminder: 20, warning: 10 },
-    },
-  };
-}
+/** 预警百分比允许范围（官方 1–100，我们收窄到 25–100 以减少小占比时的粒度误差）。 */
+export const TOKEN_LIMIT_WARNING_MIN = 25;
+export const TOKEN_LIMIT_WARNING_MAX = 100;
+export const TOKEN_LIMIT_WARNING_DEFAULT = 75;
 
 export function defaultSettings(): Settings {
   return {
     version: 1,
     usage: { sources: [{ ...DEFAULT_SOURCE }] },
-    notifications: defaultNotificationSettings(),
+    statusLine: { enabled: false },
+    tokenLimit: { enabled: false, warningPercent: TOKEN_LIMIT_WARNING_DEFAULT },
   };
 }
 
@@ -93,55 +85,6 @@ function normalizeSource(value: unknown): SettingsSource | null {
   };
 }
 
-function normalizeThreshold(
-  value: unknown,
-  fallback: number | null,
-  maximum?: number,
-): number | null {
-  if (value === null) return null;
-  if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return fallback;
-  if (maximum !== undefined && value > maximum) return fallback;
-  return value;
-}
-
-function normalizeThresholdPair(
-  value: unknown,
-  fallback: QuotaNotificationThresholds,
-  maximum?: number,
-): QuotaNotificationThresholds {
-  const raw =
-    value !== null && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
-  const reminder = normalizeThreshold(raw.reminder, fallback.reminder, maximum);
-  let warning = normalizeThreshold(raw.warning, fallback.warning, maximum);
-  // 不擅自改写用户输入：非法的较低级组合只禁用警告，保留提醒规则。
-  if (reminder !== null && warning !== null && warning >= reminder) warning = null;
-  return { reminder, warning };
-}
-
-function normalizeNotifications(value: unknown): NotificationSettings {
-  const defaults = defaultNotificationSettings();
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return defaults;
-  const raw = value as Record<string, unknown>;
-  const quota =
-    raw.quota !== null && typeof raw.quota === "object" && !Array.isArray(raw.quota)
-      ? (raw.quota as Record<string, unknown>)
-      : {};
-  return {
-    enabled: typeof raw.enabled === "boolean" ? raw.enabled : defaults.enabled,
-    quota: {
-      remainingPercent: normalizeThresholdPair(
-        quota.remainingPercent,
-        defaults.quota.remainingPercent,
-        100,
-      ),
-      balance: normalizeThresholdPair(quota.balance, defaults.quota.balance),
-    },
-  };
-}
-
 function normalizeUsage(value: unknown): Settings["usage"] {
   const fallback = defaultSettings().usage;
   if (value === null || typeof value !== "object" || Array.isArray(value)) return fallback;
@@ -160,6 +103,31 @@ function normalizeUsage(value: unknown): Settings["usage"] {
   return { sources };
 }
 
+function normalizeStatusLine(value: unknown): StatusLineSettings {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { enabled: false };
+  }
+  const raw = value as Record<string, unknown>;
+  return { enabled: raw.enabled === true };
+}
+
+function normalizeTokenLimit(value: unknown): TokenLimitSettings {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { enabled: false, warningPercent: TOKEN_LIMIT_WARNING_DEFAULT };
+  }
+  const record = value as Record<string, unknown>;
+  const raw = record.warningPercent;
+  const warningPercent =
+    typeof raw === "number" &&
+    Number.isFinite(raw) &&
+    Number.isInteger(raw) &&
+    raw >= TOKEN_LIMIT_WARNING_MIN &&
+    raw <= TOKEN_LIMIT_WARNING_MAX
+      ? raw
+      : TOKEN_LIMIT_WARNING_DEFAULT;
+  return { enabled: record.enabled === true, warningPercent };
+}
+
 /** 把任意 JSON 归一成合法配置；各章节独立回落，互不擦除。 */
 export function normalizeSettings(value: unknown): Settings {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -169,7 +137,8 @@ export function normalizeSettings(value: unknown): Settings {
   return {
     version: 1,
     usage: normalizeUsage(raw.usage),
-    notifications: normalizeNotifications(raw.notifications),
+    statusLine: normalizeStatusLine(raw.statusLine),
+    tokenLimit: normalizeTokenLimit(raw.tokenLimit),
   };
 }
 

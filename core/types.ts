@@ -75,11 +75,23 @@ export interface AdvancedModelEntry extends ModelEntry {
   readonly upstreamModel: string;
 }
 
+/**
+ * Desktop 本地 token 限额（系统字段，由主进程按额度数据计算写入，
+ * 不出现在透传 UI；生成时写入 Desktop 根键）。
+ */
+export interface TokenLimitSpec {
+  readonly maxTokens: number;
+  readonly windowHours: number;
+  readonly warningPercent: number;
+}
+
 interface ProfileBase {
   /** 格式版本，固定 1。 */
   readonly version: 1;
   /** 透传块：profile 级 Desktop 字段，生成时原样合并。 */
   readonly claude?: ClaudePassthrough;
+  /** 本地 token 限额；无额度数据时不存在（等同未配置）。 */
+  readonly tokenLimit?: TokenLimitSpec;
 }
 
 /**
