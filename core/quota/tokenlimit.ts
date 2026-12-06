@@ -66,8 +66,6 @@ export interface ComputeTokenLimitInput {
   readonly desktopUsage: DesktopTokenUsage | null;
   /** 已用百分比达到该值时 Desktop 给出接近警告。 */
   readonly warningPercent: number;
-  /** 安全余量，cap = used / (P/100) × (1 + margin)，默认 5%。 */
-  readonly margin?: number;
 }
 
 /**
@@ -140,8 +138,10 @@ export function computeTokenLimit(input: ComputeTokenLimitInput): TokenLimitSett
   const usage = input.desktopUsage;
   if (usage === null || usage.used <= 0) return null;
 
-  const margin = input.margin ?? 0.05;
-  const maxTokens = Math.ceil((usage.used / (usedPercent / 100)) * (1 + margin));
+  // 显示 = used / cap = P：与供应商口径一致，不加安全余量——
+  // Desktop 计数的每个 token 都经过供应商，两边同比增长，
+  // 显示值在两次同步之间不会跑飞。
+  const maxTokens = Math.ceil(usage.used / (usedPercent / 100));
   return {
     maxTokens,
     windowHours,

@@ -53,8 +53,8 @@ test("等效额度：按 Desktop 计数器 / 5h 已用比例反推", () => {
   assert.equal(result.warningPercent, 75);
   // 窗口起点 = 供应商 resetAt − 5h（写进 Desktop 计数器文件做精确对齐）
   assert.equal(result.windowStartMs, resetAt - 5 * HOUR);
-  // cap = 2,808,189 / 0.8 × 1.05 ≈ 3,685,748 — Desktop 显示 ≈ 95%
-  assert.equal(result.maxTokens, Math.ceil((2_808_189 / 0.8) * 1.05));
+  // cap = 2,808,189 / 0.8 — Desktop 显示与供应商口径一致
+  assert.equal(result.maxTokens, Math.ceil(2_808_189 / 0.8));
 });
 
 test("等效额度：只看 5h 窗口，7d 更紧也不参与", () => {
@@ -70,7 +70,7 @@ test("等效额度：只看 5h 窗口，7d 更紧也不参与", () => {
   assert.ok(result);
   assert.equal(result.windowHours, 5);
   assert.equal(result.windowStartMs, resetAt - 5 * HOUR);
-  assert.equal(result.maxTokens, Math.ceil((1_000_000 / 0.4) * 1.05));
+  assert.equal(result.maxTokens, Math.ceil(1_000_000 / 0.4));
 });
 
 test("等效额度：未达到预警线时注入极大上限，不按计数器换算", () => {
