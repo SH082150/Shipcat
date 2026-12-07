@@ -1,14 +1,15 @@
 /**
- * 自适应用量提醒：把供应商 5h 已用百分比映射成 Desktop 原生 token 限额。
+ * 自适应用量提醒：把供应商额度映射成 Desktop 原生 token 限额。
  *
- * Desktop 不监听本地 configLibrary 文件，因此配置中的 maxTokens 固定为 10 亿；
- * 每次同步改写 Desktop 查询时会重读的 __token_usage：
- * - 窗口由设置选择（5h / 7d / 30d，默认 5h）；
- * - 所有水位：计数 = 10 亿 × 该窗口的供应商已用百分比，Usage 始终刷新；
+ * Desktop 不监听本地 configLibrary 文件，因此配置固定为
+ * maxTokens = 10 亿、windowHours = 720，切换窗口都不再改配置；
+ * 每次同步只改写 Desktop 查询时重读的 __token_usage：
+ * - 只看供应商 5 小时窗口；
+ * - 计数 = 10 亿 × 5h 已用百分比，Usage 始终刷新；
  * - 已用 < 预警线：Desktop 自身不在对话中显示接近警告；
- * - 没有 5h 数据：移除限额配置（等同未配置）。
- * 按当前档案引用的供应商逐个检查，取 5h 已用最高者，不切换档案。
- * 重置时刻通过供应商窗口起点对齐；configRecheckIntervalMinutes 固定为 2。
+ * - 没有该窗口数据：清零并移除限额配置（等同未配置）。
+ * 直接跟随额度页选中的额度配置，不再按档案供应商做任何判定。
+ * 重置时刻通过该窗口起点对齐；configRecheckIntervalMinutes 固定为 2。
  */
 
 import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -179,40 +180,20 @@ export class TokenLimitService {
     }
     if (profile.mode === "readOnly") return false;
 
-    const providerIds = [
-      ...new Set(
-        profile.inferenceModels
-          .map((model) => (model as { provider?: unknown }).provider)
-          .filter((id): id is string => typeof id === "string" && id.length > 0),
-      ),
-    ];
+    // 直接跟随额度页的选择：保存的 id 失效时回落到第一个启用的额度配置。
+    const record = this.resolveLimitProfile(settings);
+    if (record === null || !record.profile.enabled) return this.clearSafe(appliedId);
 
-    let best: { providerId: string; outcome: QuotaQueryOutcome; usedPercent: number } | null = null;
-    for (const providerId of providerIds) {
-      const record = core.limitProfiles.getByProvider(
-        providerId,
-        this.home === undefined ? undefined : { home: this.home },
-      );
-      if (record === null || !record.profile.enabled) continue;
-      let outcome: QuotaQueryOutcome;
-      try {
-        outcome = await this.getOutcome(record.entry.id);
-      } catch {
-        continue;
-      }
-      const usedPercent = core.quota.windowUsedPercent(outcome, settings.tokenLimit.window);
-      if (usedPercent === null) continue;
-      if (best === null || usedPercent > best.usedPercent) {
-        best = { providerId, outcome, usedPercent };
-      }
+    let outcome: QuotaQueryOutcome;
+    try {
+      outcome = await this.getOutcome(record.entry.id);
+    } catch {
+      return this.clearSafe(appliedId);
     }
 
-    if (best === null) return this.clearSafe(appliedId);
-
     const spec = core.quota.computeTokenLimit({
-      outcome: best.outcome,
+      outcome,
       warningPercent: settings.tokenLimit.warningPercent,
-      window: settings.tokenLimit.window,
     });
     if (spec === null) return this.clearSafe(appliedId);
 
@@ -226,6 +207,32 @@ export class TokenLimitService {
       windowHours: spec.windowHours,
       warningPercent: spec.warningPercent,
     });
+  }
+
+  /**
+   * 解析要跟随的额度配置：额度页保存的 id 优先，失效时回落到第一个启用的。
+   */
+  private resolveLimitProfile(
+    settings: ReturnType<typeof loadSettings>,
+  ): { entry: core.limitProfiles.LimitProfileEntry; profile: core.limitProfiles.LimitProfile } | null {
+    const opts = this.home === undefined ? undefined : { home: this.home };
+    const saved = settings.quota.selectedLimitProfileId;
+    if (saved !== null) {
+      try {
+        return core.limitProfiles.getById(saved, opts);
+      } catch {
+        /* 已删除的旧选择回落到默认 */
+      }
+    }
+    for (const entry of core.limitProfiles.list(opts)) {
+      try {
+        const record = core.limitProfiles.getById(entry.id, opts);
+        if (record.profile.enabled) return record;
+      } catch {
+        /* 跳过损坏档案 */
+      }
+    }
+    return null;
   }
 
   /**

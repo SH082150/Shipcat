@@ -115,6 +115,8 @@ contextBridge.exposeInMainWorld("claudeHarbor", {
   },
   limit: {
     view: (input: unknown) => invoke(CHANNELS.limit.view, input),
+    getSelection: () => invoke(CHANNELS.limit.selectionGet),
+    setSelection: (profileId: unknown) => invoke(CHANNELS.limit.selectionSet, profileId),
     onChanged(callback: (profileId: unknown) => void) {
       if (typeof callback !== "function") throw new TypeError("onChanged expects a function");
       return subscribe(CHANNELS.limit.changed, callback);

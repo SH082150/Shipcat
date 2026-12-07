@@ -851,11 +851,11 @@ test("用量页：展示来源路径，切换/移除/添加都会保存", async 
   }
 });
 
-test("通知页：自适应用量提醒开关与预警百分比（25–100）", async () => {
+test("通知页：自适应用量提醒开关与预警百分比（1–100）", async () => {
   const saved: { enabled: boolean; warningPercent: number }[] = [];
   const modal = mount({
     section: "notifications",
-    tokenLimit: { enabled: false, warningPercent: 75, window: "5h" },
+    tokenLimit: { enabled: false, warningPercent: 75 },
     onSaveTokenLimit: async (settings) => {
       saved.push(settings);
       return { ok: true, value: settings };
@@ -876,22 +876,14 @@ test("通知页：自适应用量提醒开关与预警百分比（25–100）", 
     byRole(root, "token-limit-percent").value = "90";
     byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
     await flushFocus();
-    assert.deepEqual(saved[1], { enabled: true, warningPercent: 90, window: "5h" });
+    assert.deepEqual(saved[1], { enabled: true, warningPercent: 90 });
 
-    byRole(root, "token-limit-percent").value = "10";
+    byRole(root, "token-limit-percent").value = "0";
     byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
     await flushFocus();
     assert.equal(saved.length, 2, "越界值不保存");
     assert.equal(byRole(root, "token-limit-percent").value, "90", "非法值回滚");
     assert.equal(byRole(root, "token-limit-error").hidden, false);
-
-    // 统计窗口：默认 5h，可切换 7d / 30d 并保存
-    const windowSelect = byRole(root, "token-limit-window") as unknown as HTMLSelectElement;
-    assert.equal(windowSelect.value, "5h");
-    windowSelect.value = "7d";
-    windowSelect.dispatchEvent(new FakeEvent("change"));
-    await flushFocus();
-    assert.deepEqual(saved[2], { enabled: true, warningPercent: 90, window: "7d" });
   } finally {
     modal.cleanup();
   }

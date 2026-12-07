@@ -449,6 +449,8 @@ function selectLimitProfile(profileId: string): void {
   state.limitSelectedId = profileId;
   state.limitView = null;
   renderLimitSelect();
+  // 持久化选择：自适应提醒直接跟随额度页的选择，不再做供应商判定。
+  void limitApi.setSelection(profileId).catch(() => undefined);
   void fetchLimit(false);
 }
 
@@ -460,7 +462,10 @@ async function loadLimitProfiles(): Promise<void> {
     state.limitProfilesLoaded = true;
     state.limitProfilesError = null;
     const preferred = profiles.find((profile) => profile.enabled) ?? profiles[0];
-    state.limitSelectedId = preferred?.id ?? "";
+    // 跟随全局保存的选择（自适应提醒也按它换算）；失效时回落到默认。
+    const saved = await limitApi.getSelection().catch(() => null);
+    const selected = profiles.find((profile) => profile.id === saved);
+    state.limitSelectedId = selected?.id ?? preferred?.id ?? "";
     renderLimitSelect();
     renderLimitBody();
     if (state.limitSelectedId.length > 0) void fetchLimit(false);

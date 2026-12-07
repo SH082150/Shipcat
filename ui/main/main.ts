@@ -183,6 +183,39 @@ function createWindow(): void {
   });
 }
 
+/** 额度页当前有效选择：优先保存的 id，否则第一个启用的额度配置。 */
+function resolveLimitSelection(): string | null {
+  const saved = loadSettings().quota.selectedLimitProfileId;
+  if (saved !== null) {
+    try {
+      return core.limitProfiles.getById(saved).entry.id;
+    } catch {
+      /* 已删除的旧选择回落到默认 */
+    }
+  }
+  for (const entry of core.limitProfiles.list()) {
+    try {
+      if (core.limitProfiles.getById(entry.id).profile.enabled) return entry.id;
+    } catch {
+      /* 跳过损坏档案 */
+    }
+  }
+  return null;
+}
+
+ipcMain.handle(CHANNELS.limit.selectionGet, () => run(() => resolveLimitSelection()));
+
+ipcMain.handle(CHANNELS.limit.selectionSet, (_event, input: unknown) =>
+  run(() => {
+    const current = loadSettings();
+    const selectedLimitProfileId =
+      typeof input === "string" && input.trim().length > 0 ? input.trim() : null;
+    saveSettings({ ...current, quota: { selectedLimitProfileId } });
+    void tokenLimitService?.sync();
+    return resolveLimitSelection();
+  }),
+);
+
 ipcMain.handle(CHANNELS.tokenLimit.get, () => run(() => loadSettings().tokenLimit));
 
 ipcMain.handle(CHANNELS.tokenLimit.save, (_event, input: unknown) =>

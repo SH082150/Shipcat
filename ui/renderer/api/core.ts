@@ -129,6 +129,9 @@ export const limitProfilesApi = {
 
 export const limitApi = {
   view: (input: LimitViewQueryDto): Promise<LimitViewDto> => unwrap(bridge().limit.view(input)),
+  getSelection: (): Promise<string | null> => unwrap(bridge().limit.getSelection()),
+  setSelection: (profileId: string | null): Promise<string | null> =>
+    unwrap(bridge().limit.setSelection(profileId)),
   onChanged: (callback: (profileId: string) => void): (() => void) =>
     bridge().limit.onChanged(callback),
 };

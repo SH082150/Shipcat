@@ -356,8 +356,6 @@ export interface LimitTestResultDto {
 export interface TokenLimitSettingsDto {
   readonly enabled: boolean;
   readonly warningPercent: number;
-  /** 参与换算的额度窗口：5h / 7d / 30d。 */
-  readonly window: "5h" | "7d" | "30d";
 }
 
 /** 用量采集来源（设置页「用量」章节使用）。 */
@@ -431,6 +429,8 @@ export const CHANNELS = {
   limit: {
     view: "claude-harbor:limit:view",
     changed: "claude-harbor:limit:changed",
+    selectionGet: "claude-harbor:limit:selection:get",
+    selectionSet: "claude-harbor:limit:selection:set",
   },
   tokenLimit: {
     get: "claude-harbor:token-limit:get",
@@ -498,6 +498,9 @@ export interface CoreBridge {
   readonly limit: {
     view(input: LimitViewQueryDto): Promise<AppResult<LimitViewDto>>;
     onChanged(callback: (profileId: string) => void): () => void;
+    /** 额度页当前选中的额度配置（自适应提醒直接跟随）。 */
+    getSelection(): Promise<AppResult<string | null>>;
+    setSelection(profileId: string | null): Promise<AppResult<string | null>>;
   };
   readonly tokenLimit: {
     get(): Promise<AppResult<TokenLimitSettingsDto>>;

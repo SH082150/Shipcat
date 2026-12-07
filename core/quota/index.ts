@@ -30,7 +30,7 @@ export {
   computeTokenLimit,
   TOKEN_LIMIT_KEYS,
   TOKEN_LIMIT_MAX_TOKENS,
-  windowUsedPercent,
+  fiveHourUsedPercent,
 } from "./tokenlimit.ts";
 export type { ComputeTokenLimitInput, DesktopTokenCounter, TokenLimitSettings } from "./tokenlimit.ts";
 export {

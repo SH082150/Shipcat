@@ -1,20 +1,19 @@
 /**
- * 等效 token 额度：把供应商某个额度窗口的已用百分比映射成 Desktop 原生限额。
+ * 等效 token 额度：把供应商 5 小时窗口的已用百分比映射成 Desktop 原生限额。
  *
- * Desktop 不会监听本地 configLibrary 文件变化，因此 maxTokens 固定不变；
+ * Desktop 不监听本地 configLibrary 文件，因此 maxTokens 固定不变；
  * 每次同步改写它每次查询都会重读的 __token_usage 计数：
- * - 所有水位：used = 固定上限 × 已用百分比，Usage 始终显示真实比例；
- * - 对话中的接近警告由 Desktop 的 warningPercent 控制，低于时不提示。
- * 窗口由设置决定（5h / 7d / 30d，默认 5h）；
- * 查询失败或没有该窗口数据时返回 null（等同未配置）。
+ * - 所有水位：used = 固定上限 × 5h 已用百分比，Usage 始终显示真实比例；
+ * - 对话中的接近警告由 Desktop 的 warningPercent 控制（本地环境不渲染）。
+ * 查询失败或没有 5h 数据时返回 null（等同未配置）。
  */
 
 import { QUOTA_WINDOW_PERIOD_MS } from "./limit.ts";
 import { remainingPercentOf } from "./remaining.ts";
 import type { QuotaQueryOutcome } from "./script/types.ts";
-import type { TokenLimitWindow } from "../settings/index.ts";
 
-export type { TokenLimitWindow };
+/** 参与换算的窗口：只看 5 小时。 */
+const WINDOW_KEY = "5h" as const;
 
 /** 写入档案透传块的三件套键名。 */
 export const TOKEN_LIMIT_KEYS = {
@@ -23,10 +22,7 @@ export const TOKEN_LIMIT_KEYS = {
   warningPercent: "inferenceTokenWarningPercent",
 } as const;
 
-/**
- * 固定 token 上限（10 亿）。只作为百分比容器，不再随供应商额度变化，
- * 避免依赖 Desktop 对本地 configLibrary 的不可靠热更新。
- */
+/** 固定 token 上限（10 亿），只作为百分比容器。 */
 export const TOKEN_LIMIT_MAX_TOKENS = 1_000_000_000;
 
 export interface TokenLimitSettings {
@@ -50,17 +46,12 @@ export interface ComputeTokenLimitInput {
   readonly outcome: QuotaQueryOutcome;
   /** 已用百分比达到该值时 Desktop 给出接近警告。 */
   readonly warningPercent: number;
-  /** 参与换算的额度窗口，默认 5 小时。 */
-  readonly window?: TokenLimitWindow;
 }
 
-/** 指定窗口的已用百分比（100 − 剩余）；查询失败或没有该窗口数据返回 null。 */
-export function windowUsedPercent(
-  outcome: QuotaQueryOutcome,
-  window: TokenLimitWindow,
-): number | null {
+/** 5 小时窗口的已用百分比（100 − 剩余）；查询失败或没有 5h 数据返回 null。 */
+export function fiveHourUsedPercent(outcome: QuotaQueryOutcome): number | null {
   if (!outcome.ok || outcome.result === undefined) return null;
-  const reading = outcome.result.windows?.[window];
+  const reading = outcome.result.windows?.[WINDOW_KEY];
   if (reading === undefined) return null;
   const remaining = remainingPercentOf(reading);
   if (remaining === null) return null;
@@ -88,16 +79,15 @@ export function equivalentDesktopTokenCounter(
 }
 
 /**
- * 固定上限并按所选窗口的已用百分比生成等效计数。
- * 只有查询失败、没有该窗口或窗口数据无效时返回 null。
+ * 固定上限并按 5 小时窗口的已用百分比生成等效计数。
+ * 只有查询失败、没有 5h 数据或窗口数据无效时返回 null。
  */
 export function computeTokenLimit(input: ComputeTokenLimitInput): TokenLimitSettings | null {
-  const window = input.window ?? "5h";
-  const usedPercent = windowUsedPercent(input.outcome, window);
+  const usedPercent = fiveHourUsedPercent(input.outcome);
   if (usedPercent === null) return null;
-  const reading = input.outcome.result!.windows![window]!;
+  const reading = input.outcome.result!.windows![WINDOW_KEY]!;
 
-  const period = QUOTA_WINDOW_PERIOD_MS[window];
+  const period = QUOTA_WINDOW_PERIOD_MS[WINDOW_KEY];
   const windowHours = Math.round(period / 3_600_000);
   const desiredStartMs = reading.resetAt === undefined ? undefined : reading.resetAt - period;
   const aligned = desiredStartMs === undefined ? {} : { windowStartMs: desiredStartMs };

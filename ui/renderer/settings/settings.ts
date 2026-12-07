@@ -95,9 +95,6 @@ interface SettingsCopy {
   readonly tokenLimitTitle: string;
   readonly tokenLimitHint: string;
   readonly tokenLimitEnabled: string;
-  readonly tokenLimitWindow: string;
-  readonly tokenLimitWindowHint: string;
-  readonly tokenLimitWindowOption: (key: "5h" | "7d" | "30d") => string;
   readonly tokenLimitPercent: string;
   readonly tokenLimitPercentHint: string;
   readonly tokenLimitError: string;
@@ -171,11 +168,8 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
     tokenLimitTitle: "自适应用量提醒",
     tokenLimitHint: "打开后按额度查询结果把供应商额度换算成本地 token 限额；关闭或数据不可用时会清零计数并解除限制。",
     tokenLimitEnabled: "启用",
-    tokenLimitWindow: "统计窗口",
-    tokenLimitWindowHint: "选择把哪个供应商额度窗口映射到 Desktop 的 Token limit。",
-    tokenLimitWindowOption: (key) => (key === "5h" ? "5 小时" : key === "7d" ? "7 天" : "30 天"),
     tokenLimitPercent: "预警百分比",
-    tokenLimitPercentHint: "25–100。Usage 始终按真实百分比刷新；达到该百分比后，对话界面才显示接近警告。",
+    tokenLimitPercentHint: "1–100。Usage 始终按真实百分比刷新；达到该百分比后，对话界面才显示接近警告。",
     tokenLimitError: "保存失败。",
     menu: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于" },
     sectionTitles: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于", "client-info": "关于" },
@@ -249,11 +243,8 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
     tokenLimitTitle: "Adaptive usage reminder",
     tokenLimitHint: "Converts provider quota into a local token limit. Turning it off, or losing quota data, clears the counter and lifts the limit.",
     tokenLimitEnabled: "Enable",
-    tokenLimitWindow: "Quota window",
-    tokenLimitWindowHint: "Which provider quota window maps to Desktop's token limit.",
-    tokenLimitWindowOption: (key) => (key === "5h" ? "5 hours" : key === "7d" ? "7 days" : "30 days"),
     tokenLimitPercent: "Warning percent",
-    tokenLimitPercentHint: "25–100. Usage always shows the real percent; conversation warnings appear only after it reaches this threshold.",
+    tokenLimitPercentHint: "1–100. Usage always shows the real percent; conversation warnings appear only after it reaches this threshold.",
     tokenLimitError: "Could not save.",
     menu: { general: "General", privacy: "Privacy", usage: "Usage", system: "System", notifications: "Notifications", about: "About" },
     sectionTitles: {
@@ -1007,7 +998,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   const tokenSection = createSection(notificationPane, "token-limit-section");
   createSectionHead(tokenSection, copy.tokenLimitTitle, copy.tokenLimitHint);
   let tokenLimitSettings: TokenLimitSettingsDto =
-    options.tokenLimit ?? { enabled: false, warningPercent: 75, window: "5h" };
+    options.tokenLimit ?? { enabled: false, warningPercent: 75 };
   const tokenError = create("p", "ch-settings-error");
   tokenError.setAttribute("data-role", "token-limit-error");
   tokenError.hidden = true;
@@ -1035,7 +1026,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   };
   const percentInput = create("input", "harbor-input ch-settings-input ch-settings-input--number");
   percentInput.type = "number";
-  percentInput.min = "25";
+  percentInput.min = "1";
   percentInput.max = "100";
   percentInput.step = "1";
   percentInput.setAttribute("data-role", "token-limit-percent");
@@ -1043,7 +1034,6 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   percentInput.value = String(tokenLimitSettings.warningPercent);
   const syncPercentDisabled = (): void => {
     percentInput.disabled = !tokenLimitSettings.enabled;
-    windowSelect.disabled = !tokenLimitSettings.enabled;
   };
   const tokenEnabledRow = createRow(tokenSection, copy.tokenLimitEnabled, copy.tokenLimitTitle, "token-limit-enabled-row");
   tokenEnabledRow.control.appendChild(
@@ -1054,33 +1044,11 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
       return saved ? enabled : previous;
     }),
   );
-  const tokenWindowRow = createRow(tokenSection, copy.tokenLimitWindow, copy.tokenLimitWindowHint, "token-limit-window-row");
-  const windowSelect = create("select", "ch-settings-select");
-  windowSelect.setAttribute("data-role", "token-limit-window");
-  windowSelect.setAttribute("aria-label", copy.tokenLimitWindow);
-  for (const key of ["5h", "7d", "30d"] as const) {
-    const option = create("option");
-    option.value = key;
-    option.textContent = copy.tokenLimitWindowOption(key);
-    windowSelect.appendChild(option);
-  }
-  windowSelect.value = tokenLimitSettings.window;
-  const syncWindowDisabled = (): void => {
-    windowSelect.disabled = !tokenLimitSettings.enabled;
-  };
-  windowSelect.addEventListener("change", () => {
-    const value = windowSelect.value;
-    const window = value === "7d" || value === "30d" ? value : "5h";
-    void saveTokenLimit({ ...tokenLimitSettings, window });
-  });
-  tokenWindowRow.control.appendChild(windowSelect);
-  syncWindowDisabled();
-
   const tokenPercentRow = createRow(tokenSection, copy.tokenLimitPercent, copy.tokenLimitPercentHint, "token-limit-percent-row");
   tokenPercentRow.control.appendChild(percentInput);
   percentInput.addEventListener("change", () => {
     const raw = Number(percentInput.value);
-    if (!Number.isInteger(raw) || raw < 25 || raw > 100) {
+    if (!Number.isInteger(raw) || raw < 1 || raw > 100) {
       tokenError.textContent = copy.tokenLimitPercentHint;
       tokenError.hidden = false;
       percentInput.value = String(tokenLimitSettings.warningPercent);
