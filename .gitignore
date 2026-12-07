@@ -17,3 +17,8 @@ node_modules/
 /ui/main/preload.cjs
 /release/
 /dist/
+
+# 本地工具与调研记录（含真实路径、会话日志与预览截图，禁止入库）
+/.claude/
+/.claudeharbor-preview/
+/app.js
