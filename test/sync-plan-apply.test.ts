@@ -170,6 +170,7 @@ test("apply：按最终值落 sidecar 并强同步 Claude 文件", () => {
     assert.equal(sidecar.gatewayToken, "claude-token");
     assert.equal(sidecar.gatewayAuthScheme, "x-api-key");
     assert.deepEqual(sidecar.claude, {
+      modelDiscoveryEnabled: true,
       modelCatalogUrl: "https://claude.local/v1",
       addedFlag: true,
     });

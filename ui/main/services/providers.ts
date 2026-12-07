@@ -33,7 +33,11 @@ export function getProvider(id: string, options: ServiceOptions = {}): ProviderD
   const entry = core.providers.list(io).find((item) => item.id === id);
   if (!entry) throw new ServiceError("NOT_FOUND", "找不到这家供应商，它可能已被删除。");
   const provider = core.providers.getById(entry.id, io);
-  return { ...summary(entry.id, entry.name, provider), apiKey: provider.inferenceGatewayApiKey };
+  return {
+    ...summary(entry.id, entry.name, provider),
+    apiKey: provider.inferenceGatewayApiKey,
+    headers: provider.inferenceGatewayHeaders ?? {},
+  };
 }
 
 export function createProvider(input: ProviderInput, options: ServiceOptions = {}): ProviderSummary {
@@ -44,6 +48,7 @@ export function createProvider(input: ProviderInput, options: ServiceOptions = {
       inferenceGatewayBaseUrl: input.baseUrl,
       inferenceGatewayApiKey: input.apiKey,
       inferenceGatewayAuthScheme: input.scheme,
+      ...(input.headers === undefined ? {} : { inferenceGatewayHeaders: input.headers }),
     },
     io,
   );
@@ -59,6 +64,7 @@ export function updateProvider(id: string, patch: ProviderPatch, options: Servic
       ...(patch.baseUrl === undefined ? {} : { inferenceGatewayBaseUrl: patch.baseUrl }),
       ...(patch.apiKey === undefined ? {} : { inferenceGatewayApiKey: patch.apiKey }),
       ...(patch.scheme === undefined ? {} : { inferenceGatewayAuthScheme: patch.scheme }),
+      ...(patch.headers === undefined ? {} : { inferenceGatewayHeaders: patch.headers }),
     },
     io,
   );

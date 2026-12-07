@@ -10,6 +10,7 @@ import {
   getByName,
   getById,
   rename,
+  update,
   remove,
   metaRebuild,
   ProvidersError,
@@ -129,6 +130,52 @@ test("getByName / getById：返回三件套；不存在抛 NOT_FOUND", () => {
       return true;
     });
     assert.throws(() => getById("00000000-0000-4000-8000-000000000000", { home }), ProvidersError);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("自定义 Header：规范落盘、更新保留、替换与清空、非法输入拒绝", () => {
+  const home = makeHome();
+  try {
+    const created = add(
+      {
+        ...deepseek,
+        inferenceGatewayHeaders: {
+          "X-Session": "{{sessionId}}",
+          "X-Static": " fixed-value ",
+        },
+      },
+      { home },
+    );
+    assert.deepEqual(getById(created.id, { home }).inferenceGatewayHeaders, {
+      "x-session": "{{sessionId}}",
+      "x-static": "fixed-value",
+    });
+
+    update(created.id, { name: "ds-headers" }, { home });
+    assert.deepEqual(getById(created.id, { home }).inferenceGatewayHeaders, {
+      "x-session": "{{sessionId}}",
+      "x-static": "fixed-value",
+    });
+    update(created.id, { inferenceGatewayHeaders: { "X-New": "new" } }, { home });
+    assert.deepEqual(getById(created.id, { home }).inferenceGatewayHeaders, { "x-new": "new" });
+    update(created.id, { inferenceGatewayHeaders: {} }, { home });
+    assert.equal(getById(created.id, { home }).inferenceGatewayHeaders, undefined);
+
+    const invalidHeaders = [
+      { "bad header": "value" },
+      { "x-test": "bad\r\nvalue" },
+      { "x-test": "" },
+      { "X-Dupe": "a", "x-dupe": "b" },
+      JSON.parse('{"__proto__":"bad"}') as Record<string, string>,
+    ];
+    for (const [index, headers] of invalidHeaders.entries()) {
+      assert.throws(
+        () => add({ ...kimi, name: `invalid-${index}`, inferenceGatewayHeaders: headers }, { home }),
+        ProvidersError,
+      );
+    }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

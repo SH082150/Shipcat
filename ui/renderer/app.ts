@@ -47,6 +47,7 @@ import {
   providersApi,
   syncApi,
   usageApi,
+  tokenLimitApi,
 } from "./api/core.ts";
 import { createSyncModal } from "./sync/sync-modal.ts";
 import type { SyncDecisions, SyncPlan } from "../../core/sync/index.ts";
@@ -111,7 +112,7 @@ import {
 import { renderMonitorPage } from "./pages/monitor.ts";
 import { mountMonitorView, unmountMonitorView } from "./pages/monitor-view.ts";
 import type { UsageViewState } from "./pages/usage.ts";
-import type { UsageViewDto, UsageViewQuery } from "../shared/ipc.ts";
+import type { TokenLimitSettingsDto, UsageViewDto, UsageViewQuery } from "../shared/ipc.ts";
 import type { PageContext } from "./pages/types.ts";
 
 import { createSettingsModal } from "./settings/settings.ts";
@@ -633,6 +634,14 @@ root.addEventListener("click", (event) => {
         syncModelCount(host);
         restoreModelsEmpty(host);
       }
+      return;
+    }
+    case "add-provider-header": {
+      addProviderHeaderRow();
+      return;
+    }
+    case "remove-provider-header": {
+      actionable.closest<HTMLElement>('[data-role="provider-header-row"]')?.remove();
       return;
     }
     case "save-provider":
@@ -1219,8 +1228,13 @@ function providerPageDetail(provider: ProviderDetailDto): {
   inferenceGatewayBaseUrl: string;
   inferenceGatewayAuthScheme: "x-api-key" | "bearer";
   inferenceGatewayApiKey: string;
+  inferenceGatewayHeaders: Readonly<Record<string, string>>;
 } {
-  return { ...providerView(provider), inferenceGatewayApiKey: provider.apiKey };
+  return {
+    ...providerView(provider),
+    inferenceGatewayApiKey: provider.apiKey,
+    inferenceGatewayHeaders: provider.headers,
+  };
 }
 
 async function renderProvidersPage(context: PageContext, detailId: string | null): Promise<string> {
@@ -1259,6 +1273,7 @@ function profileModelDraft(model: ModelEntryDto): ProfileModelDraft {
   return {
     name: model.name,
     ...(model.labelOverride === undefined ? {} : { labelOverride: model.labelOverride }),
+    ...(model.descriptionOverride === undefined ? {} : { descriptionOverride: model.descriptionOverride }),
     ...(model.supports1m === undefined ? {} : { supports1m: model.supports1m }),
     ...(model.prefer1m === undefined ? {} : { prefer1m: model.prefer1m }),
     ...(model.anthropicFamilyTier === undefined
@@ -1584,6 +1599,7 @@ function readModelForm(scope: HTMLElement): ModelInput {
   return {
     name: input("modelName")?.value.replace(/\s+/g, "") ?? "",
     labelOverride: input("labelOverride")?.value.trim() || undefined,
+    descriptionOverride: input("descriptionOverride")?.value.trim() || undefined,
     supports1m: checked("supports1m"),
     prefer1m: checked("prefer1m"),
     anthropicFamilyTier: input("anthropicFamilyTier")?.value || undefined,
@@ -1706,19 +1722,69 @@ async function removeClaudeField(profileId: string, key: string): Promise<void> 
   }
 }
 
-function readProviderForm(): { name: string; baseUrl: string; apiKey: string; scheme: "x-api-key" | "bearer" } {
+function addProviderHeaderRow(): void {
+  const container = workspace.querySelector<HTMLElement>('[data-role="provider-headers"]');
+  if (container === null) return;
+  const row = document.createElement("div");
+  row.className = "pv-header-row";
+  row.dataset.role = "provider-header-row";
+  const name = document.createElement("input");
+  name.className = "pv-input";
+  name.dataset.role = "provider-header-name";
+  name.placeholder = language === "zh" ? "Header 名" : "Header name";
+  name.autocomplete = "off";
+  name.spellcheck = false;
+  const value = document.createElement("input");
+  value.className = "pv-input";
+  value.dataset.role = "provider-header-value";
+  value.placeholder = language === "zh" ? "值或 {{sessionId}}" : "Value or {{sessionId}}";
+  value.autocomplete = "off";
+  value.spellcheck = false;
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "pv-header-remove";
+  remove.dataset.action = "remove-provider-header";
+  remove.textContent = language === "zh" ? "移除" : "Remove";
+  row.append(name, value, remove);
+  container.appendChild(row);
+  name.focus();
+}
+
+function readProviderForm(): {
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  scheme: "x-api-key" | "bearer";
+  headers: Readonly<Record<string, string>>;
+} {
   const name = workspace.querySelector<HTMLInputElement>("#pv-provider-name")?.value ?? "";
   const baseUrl = workspace.querySelector<HTMLInputElement>("#pv-provider-base-url")?.value ?? "";
   const apiKey = workspace.querySelector<HTMLInputElement>("#pv-provider-api-key")?.value ?? "";
   const checked = workspace.querySelector<HTMLInputElement>('input[name="inferenceGatewayAuthScheme"]:checked');
   const scheme = checked?.value === "bearer" ? "bearer" : "x-api-key";
-  return { name, baseUrl, apiKey, scheme };
+  const headerEntries: Array<[string, string]> = [];
+  const seenHeaders = new Set<string>();
+  for (const row of workspace.querySelectorAll<HTMLElement>('[data-role="provider-header-row"]')) {
+    const headerName = row.querySelector<HTMLInputElement>('[data-role="provider-header-name"]')?.value.trim() ?? "";
+    const headerValue = row.querySelector<HTMLInputElement>('[data-role="provider-header-value"]')?.value.trim() ?? "";
+    if (headerName === "" && headerValue === "") continue;
+    if (headerName === "" || headerValue === "") {
+      throw new Error(language === "zh" ? "Header 名和值需要同时填写。" : "Header name and value must be filled together.");
+    }
+    const normalizedName = headerName.toLowerCase();
+    if (seenHeaders.has(normalizedName)) {
+      throw new Error(language === "zh" ? `请求头 ${headerName} 重复。` : `Duplicate header ${headerName}.`);
+    }
+    seenHeaders.add(normalizedName);
+    headerEntries.push([normalizedName, headerValue]);
+  }
+  return { name, baseUrl, apiKey, scheme, headers: Object.fromEntries(headerEntries) };
 }
 
 async function submitProviderForm(creating: boolean): Promise<void> {
-  const form = readProviderForm();
   const id = route.detailId ?? "";
   try {
+    const form = readProviderForm();
     if (creating) {
       const created = await providersApi.create(form);
       showFloatingNotice({ title: "已添加供应商", tone: "success" });
@@ -1732,7 +1798,7 @@ async function submitProviderForm(creating: boolean): Promise<void> {
     console.error("save provider failed", error);
     showFloatingNotice({
       title: creating ? "添加供应商失败" : "保存供应商失败",
-      message: "保存失败，请检查填写内容后重试。",
+      message: error instanceof Error ? error.message : "保存失败，请检查填写内容后重试。",
       tone: "danger",
     });
   }
@@ -1745,6 +1811,7 @@ interface LimitProfileFormValues {
   readonly script: string;
   readonly timeoutMs: number;
   readonly enabled: boolean;
+  readonly queryIntervalMinutes: number;
 }
 
 function readLimitProfileForm(): LimitProfileFormValues | null {
@@ -1754,6 +1821,8 @@ function readLimitProfileForm(): LimitProfileFormValues | null {
     section.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-role="${role}"]`)?.value.trim() ??
     "";
   const timeout = Number.parseInt(value("limit-timeout"), 10);
+  const intervalText = value("limit-query-interval");
+  const queryIntervalMinutes = intervalText === "" ? 5 : Number(intervalText);
   return {
     profileId: section.dataset.limitProfileId ?? "",
     providerId: section.dataset.providerId ?? "",
@@ -1761,6 +1830,7 @@ function readLimitProfileForm(): LimitProfileFormValues | null {
     script: section.querySelector<HTMLTextAreaElement>('[data-role="limit-script"]')?.value ?? "",
     timeoutMs: Number.isFinite(timeout) ? Math.min(60_000, Math.max(500, timeout)) : 8_000,
     enabled: section.querySelector<HTMLInputElement>('[data-role="limit-enabled"]')?.checked !== false,
+    queryIntervalMinutes,
   };
 }
 
@@ -1775,6 +1845,7 @@ async function submitLimitProfile(): Promise<void> {
         script: form.script,
         timeoutMs: form.timeoutMs,
         enabled: form.enabled,
+        queryIntervalMinutes: form.queryIntervalMinutes,
       });
     } else {
       await limitProfilesApi.create({
@@ -1783,6 +1854,7 @@ async function submitLimitProfile(): Promise<void> {
         script: form.script,
         timeoutMs: form.timeoutMs,
         enabled: form.enabled,
+        queryIntervalMinutes: form.queryIntervalMinutes,
       });
     }
     showFloatingNotice({ title: "已保存额度查询", tone: "success" });
@@ -2000,11 +2072,28 @@ async function openSettings(detail: OpenSettingsDetail): Promise<void> {
       ? configResult.value.timezone
       : undefined;
 
+
+  let tokenLimitSettings: TokenLimitSettingsDto | undefined;
+  try {
+    tokenLimitSettings = await tokenLimitApi.get();
+  } catch {
+    tokenLimitSettings = undefined;
+  }
+
   const overlay = createSettingsModal({
     language,
     usageSources,
     usageSyncInterval,
     usageTimezone,
+    ...(tokenLimitSettings === undefined ? {} : { tokenLimit: tokenLimitSettings }),
+    onSaveTokenLimit: async (settings) => {
+      try {
+        const value = await tokenLimitApi.save(settings);
+        return { ok: true, value };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : language === "zh" ? "保存失败。" : "Could not save." };
+      }
+    },
     onSaveUsageTimezone: async (timezone) => {
       const current = await bridge?.usage?.getConfig?.();
       if (current === undefined || !current.ok || current.value === undefined) {

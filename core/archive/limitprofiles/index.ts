@@ -33,6 +33,8 @@ export interface LimitProfile {
   readonly script: string;
   readonly timeoutMs: number;
   readonly enabled: boolean;
+  /** 后台查询与通知检查周期；旧文件缺省为 5 分钟。 */
+  readonly queryIntervalMinutes: number;
 }
 
 export interface LimitProfileEntry {
@@ -53,6 +55,7 @@ const UUID_FILE_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json$/;
 const SCRIPT_MAX_LENGTH = 200_000;
 const DEFAULT_TIMEOUT_MS = 8_000;
+export const DEFAULT_QUERY_INTERVAL_MINUTES = 5;
 
 const pathCache = new Map<string, HarborPaths>();
 
@@ -81,13 +84,16 @@ function asEntry(value: unknown): LimitProfileEntry | null {
 function asProfile(value: unknown): LimitProfile | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
+  const queryIntervalMinutes =
+    raw.queryIntervalMinutes === undefined ? DEFAULT_QUERY_INTERVAL_MINUTES : raw.queryIntervalMinutes;
   if (
     raw.version !== 1 ||
     typeof raw.providerId !== "string" ||
     typeof raw.script !== "string" ||
     typeof raw.timeoutMs !== "number" ||
     !Number.isFinite(raw.timeoutMs) ||
-    typeof raw.enabled !== "boolean"
+    typeof raw.enabled !== "boolean" ||
+    !isValidQueryInterval(queryIntervalMinutes)
   ) {
     return null;
   }
@@ -97,6 +103,7 @@ function asProfile(value: unknown): LimitProfile | null {
     script: raw.script,
     timeoutMs: raw.timeoutMs,
     enabled: raw.enabled,
+    queryIntervalMinutes,
   };
 }
 
@@ -184,12 +191,30 @@ function validateTimeout(value: unknown): number {
   return Math.min(60_000, Math.max(500, Math.trunc(value)));
 }
 
+function isValidQueryInterval(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 1440
+  );
+}
+
+function validateQueryInterval(value: unknown): number {
+  if (value === undefined) return DEFAULT_QUERY_INTERVAL_MINUTES;
+  if (!isValidQueryInterval(value)) {
+    throw new LimitProfilesError("VALIDATION", "查询频率必须是 1–1440 分钟的整数。");
+  }
+  return value;
+}
+
 export interface CreateLimitProfileInput {
   readonly name: string;
   readonly providerId: string;
   readonly script: string;
   readonly timeoutMs?: number;
   readonly enabled?: boolean;
+  readonly queryIntervalMinutes?: number;
 }
 
 export interface UpdateLimitProfileInput {
@@ -197,6 +222,7 @@ export interface UpdateLimitProfileInput {
   readonly script?: string;
   readonly timeoutMs?: number;
   readonly enabled?: boolean;
+  readonly queryIntervalMinutes?: number;
 }
 
 /** 索引列表，按 _meta 顺序。 */
@@ -250,6 +276,7 @@ export function create(input: CreateLimitProfileInput, opts?: LimitProfilesOptio
     script,
     timeoutMs: validateTimeout(input.timeoutMs),
     enabled: input.enabled !== false,
+    queryIntervalMinutes: validateQueryInterval(input.queryIntervalMinutes),
   };
   ensureDir(opts);
   atomicWriteJson(join(p(opts).limitProfilesDir, `${id}.json`), profile, NORMAL_MODE);
@@ -272,10 +299,21 @@ export function update(id: string, patch: UpdateLimitProfileInput, opts?: LimitP
   const script = patch.script === undefined ? current.script : validateScript(patch.script);
   const timeoutMs = patch.timeoutMs === undefined ? current.timeoutMs : validateTimeout(patch.timeoutMs);
   const enabled = patch.enabled === undefined ? current.enabled : patch.enabled !== false;
+  const queryIntervalMinutes =
+    patch.queryIntervalMinutes === undefined
+      ? current.queryIntervalMinutes
+      : validateQueryInterval(patch.queryIntervalMinutes);
 
   atomicWriteJson(
     join(p(opts).limitProfilesDir, `${id}.json`),
-    { version: 1, providerId: current.providerId, script, timeoutMs, enabled } satisfies LimitProfile,
+    {
+      version: 1,
+      providerId: current.providerId,
+      script,
+      timeoutMs,
+      enabled,
+      queryIntervalMinutes,
+    } satisfies LimitProfile,
     NORMAL_MODE,
   );
   writeMeta(

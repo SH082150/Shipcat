@@ -11,10 +11,11 @@
  */
 
 import type { ClientInfo } from "../components/events.ts";
+import type { TokenLimitSettingsDto } from "../../shared/ipc.ts";
 import { iconSvg } from "../components/icons.ts";
 import { createAvatarCropModal } from "./avatar-crop.ts";
 
-export const SETTINGS_SECTIONS = ["general", "privacy", "usage", "system", "about"] as const;
+export const SETTINGS_SECTIONS = ["general", "privacy", "usage", "system", "notifications", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number] | "client-info";
 
 export type SettingsTheme = "light" | "dark" | "system";
@@ -82,11 +83,24 @@ export interface SettingsModalOptions {
   onSaveUsageTimezone?: (
     timezone: string,
   ) => Promise<{ ok: boolean; value?: string; error?: string }>;
+  tokenLimit?: TokenLimitSettingsDto;
+  onSaveTokenLimit?: (
+    settings: TokenLimitSettingsDto,
+  ) => Promise<{ ok: boolean; value?: TokenLimitSettingsDto; error?: string }>;
 }
 
 interface SettingsCopy {
   readonly title: string;
   readonly navLabel: string;
+  readonly tokenLimitTitle: string;
+  readonly tokenLimitHint: string;
+  readonly tokenLimitEnabled: string;
+  readonly tokenLimitWindow: string;
+  readonly tokenLimitWindowHint: string;
+  readonly tokenLimitWindowOption: (key: "5h" | "7d" | "30d") => string;
+  readonly tokenLimitPercent: string;
+  readonly tokenLimitPercentHint: string;
+  readonly tokenLimitError: string;
   readonly menu: Record<(typeof SETTINGS_SECTIONS)[number], string>;
   readonly sectionTitles: Record<SettingsSection, string>;
   readonly closeLabel: string;
@@ -154,8 +168,17 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
   zh: {
     title: "设置",
     navLabel: "设置导航",
-    menu: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", about: "关于" },
-    sectionTitles: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", about: "关于", "client-info": "关于" },
+    tokenLimitTitle: "自适应用量提醒",
+    tokenLimitHint: "打开后按额度查询结果把供应商额度换算成本地 token 限额；关闭或数据不可用时会清零计数并解除限制。",
+    tokenLimitEnabled: "启用",
+    tokenLimitWindow: "统计窗口",
+    tokenLimitWindowHint: "选择把哪个供应商额度窗口映射到 Desktop 的 Token limit。",
+    tokenLimitWindowOption: (key) => (key === "5h" ? "5 小时" : key === "7d" ? "7 天" : "30 天"),
+    tokenLimitPercent: "预警百分比",
+    tokenLimitPercentHint: "25–100。Usage 始终按真实百分比刷新；达到该百分比后，对话界面才显示接近警告。",
+    tokenLimitError: "保存失败。",
+    menu: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于" },
+    sectionTitles: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于", "client-info": "关于" },
     closeLabel: "关闭设置",
     appearanceTitle: "外观",
     appearanceHint: "调整 Shipcat 的外观，让它更适合你的工作环境。",
@@ -223,12 +246,22 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
   en: {
     title: "Settings",
     navLabel: "Settings navigation",
-    menu: { general: "General", privacy: "Privacy", usage: "Usage", system: "System", about: "About" },
+    tokenLimitTitle: "Adaptive usage reminder",
+    tokenLimitHint: "Converts provider quota into a local token limit. Turning it off, or losing quota data, clears the counter and lifts the limit.",
+    tokenLimitEnabled: "Enable",
+    tokenLimitWindow: "Quota window",
+    tokenLimitWindowHint: "Which provider quota window maps to Desktop's token limit.",
+    tokenLimitWindowOption: (key) => (key === "5h" ? "5 hours" : key === "7d" ? "7 days" : "30 days"),
+    tokenLimitPercent: "Warning percent",
+    tokenLimitPercentHint: "25–100. Usage always shows the real percent; conversation warnings appear only after it reaches this threshold.",
+    tokenLimitError: "Could not save.",
+    menu: { general: "General", privacy: "Privacy", usage: "Usage", system: "System", notifications: "Notifications", about: "About" },
     sectionTitles: {
       general: "General",
       privacy: "Privacy",
       usage: "Usage",
       system: "System",
+      notifications: "Notifications",
       about: "About",
       "client-info": "About",
     },
@@ -308,7 +341,7 @@ function copyFor(language: SettingsLanguage): SettingsCopy {
 
 const APP_NAME = "Shipcat";
 /** 与 package.json 的 version 保持一致；系统页与客户端信息页展示。 */
-const APP_VERSION = "0.3.2";
+const APP_VERSION = "0.4.0";
 const APP_LICENSE = "Apache-2.0";
 
 const THEME_OPTIONS: readonly SettingsTheme[] = ["light", "dark", "system"];
@@ -466,7 +499,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     role: string,
     label: string,
     checked: boolean,
-    onChange?: (value: boolean) => void,
+    onChange?: (value: boolean) => void | Promise<void | boolean>,
   ): HTMLButtonElement => {
     const button = create("button", "ch-settings-switch");
     button.type = "button";
@@ -482,7 +515,15 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     button.addEventListener("click", () => {
       on = !on;
       sync();
-      onChange?.(on);
+      const result = onChange?.(on);
+      if (result instanceof Promise) {
+        void result.then((final) => {
+          if (typeof final === "boolean") {
+            on = final;
+            sync();
+          }
+        });
+      }
     });
     return button;
   };
@@ -566,7 +607,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     copy.nameHint,
     "custom-name-row",
   );
-  const nameInput = create("input", "ch-settings-input");
+  const nameInput = create("input", "harbor-input ch-settings-input");
   nameInput.type = "text";
   nameInput.autocomplete = "off";
   nameInput.spellcheck = false;
@@ -591,13 +632,13 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   avatarPreview.setAttribute("data-role", "custom-avatar-preview");
   let avatarValue = options.avatar ?? "";
 
-  const pickAvatarButton = create("button", "ch-settings-action");
+  const pickAvatarButton = create("button", "harbor-button ch-settings-action");
   pickAvatarButton.type = "button";
   pickAvatarButton.tabIndex = 0;
   pickAvatarButton.setAttribute("data-role", "pick-avatar");
   pickAvatarButton.textContent = copy.pickAvatar;
 
-  const removeAvatarButton = create("button", "ch-settings-action ch-settings-action--danger");
+  const removeAvatarButton = create("button", "harbor-button ch-settings-action ch-settings-action--danger");
   removeAvatarButton.type = "button";
   removeAvatarButton.tabIndex = 0;
   removeAvatarButton.setAttribute("data-role", "remove-avatar");
@@ -701,7 +742,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   usageSection.appendChild(usageError);
 
   const usageAddRow = create("div", "ch-settings-source-add");
-  const usageAddButton = create("button", "ch-settings-source-btn ch-settings-source-btn--add");
+  const usageAddButton = create("button", "harbor-button ch-settings-source-btn ch-settings-source-btn--add");
   usageAddButton.type = "button";
   usageAddButton.tabIndex = 0;
   usageAddButton.setAttribute("data-role", "usage-source-add");
@@ -864,7 +905,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
       const empty = create("div", "ch-settings-source-empty");
       const text = create("p", "ch-settings-source-empty-text");
       text.textContent = copy.usageNoPath;
-      const restore = create("button", "ch-settings-source-btn ch-settings-source-btn--add");
+      const restore = create("button", "harbor-button ch-settings-source-btn ch-settings-source-btn--add");
       restore.type = "button";
       restore.tabIndex = 0;
       restore.setAttribute("data-role", "usage-source-restore-default");
@@ -888,7 +929,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
       );
       rowMain.children[1]?.classList.add("ch-settings-source-path");
 
-      const remove = create("button", "ch-settings-source-btn ch-settings-source-btn--icon");
+      const remove = create("button", "harbor-button ch-settings-source-btn ch-settings-source-btn--icon");
       remove.type = "button";
       remove.tabIndex = 0;
       remove.setAttribute("data-role", `usage-source-remove-${source.id}`);
@@ -962,6 +1003,94 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     createSwitch("hide-dock", hideDockTitle, options.hideDock === true, options.onHideDockChange),
   );
 
+  const notificationPane = createPane("pane-notifications");
+  const tokenSection = createSection(notificationPane, "token-limit-section");
+  createSectionHead(tokenSection, copy.tokenLimitTitle, copy.tokenLimitHint);
+  let tokenLimitSettings: TokenLimitSettingsDto =
+    options.tokenLimit ?? { enabled: false, warningPercent: 75, window: "5h" };
+  const tokenError = create("p", "ch-settings-error");
+  tokenError.setAttribute("data-role", "token-limit-error");
+  tokenError.hidden = true;
+  const saveTokenLimit = async (next: TokenLimitSettingsDto): Promise<boolean> => {
+    if (options.onSaveTokenLimit === undefined) {
+      tokenLimitSettings = next;
+      tokenError.hidden = true;
+      return true;
+    }
+    try {
+      const result = await options.onSaveTokenLimit(next);
+      if (!result.ok) {
+        tokenError.textContent = result.error ?? copy.tokenLimitError;
+        tokenError.hidden = false;
+        return false;
+      }
+      tokenLimitSettings = result.value ?? next;
+      tokenError.hidden = true;
+      return true;
+    } catch {
+      tokenError.textContent = copy.tokenLimitError;
+      tokenError.hidden = false;
+      return false;
+    }
+  };
+  const percentInput = create("input", "harbor-input ch-settings-input ch-settings-input--number");
+  percentInput.type = "number";
+  percentInput.min = "25";
+  percentInput.max = "100";
+  percentInput.step = "1";
+  percentInput.setAttribute("data-role", "token-limit-percent");
+  percentInput.setAttribute("aria-label", copy.tokenLimitPercent);
+  percentInput.value = String(tokenLimitSettings.warningPercent);
+  const syncPercentDisabled = (): void => {
+    percentInput.disabled = !tokenLimitSettings.enabled;
+    windowSelect.disabled = !tokenLimitSettings.enabled;
+  };
+  const tokenEnabledRow = createRow(tokenSection, copy.tokenLimitEnabled, copy.tokenLimitTitle, "token-limit-enabled-row");
+  tokenEnabledRow.control.appendChild(
+    createSwitch("token-limit-enabled", copy.tokenLimitTitle, tokenLimitSettings.enabled, async (enabled) => {
+      const previous = tokenLimitSettings.enabled;
+      const saved = await saveTokenLimit({ ...tokenLimitSettings, enabled });
+      if (saved) syncPercentDisabled();
+      return saved ? enabled : previous;
+    }),
+  );
+  const tokenWindowRow = createRow(tokenSection, copy.tokenLimitWindow, copy.tokenLimitWindowHint, "token-limit-window-row");
+  const windowSelect = create("select", "ch-settings-select");
+  windowSelect.setAttribute("data-role", "token-limit-window");
+  windowSelect.setAttribute("aria-label", copy.tokenLimitWindow);
+  for (const key of ["5h", "7d", "30d"] as const) {
+    const option = create("option");
+    option.value = key;
+    option.textContent = copy.tokenLimitWindowOption(key);
+    windowSelect.appendChild(option);
+  }
+  windowSelect.value = tokenLimitSettings.window;
+  const syncWindowDisabled = (): void => {
+    windowSelect.disabled = !tokenLimitSettings.enabled;
+  };
+  windowSelect.addEventListener("change", () => {
+    const value = windowSelect.value;
+    const window = value === "7d" || value === "30d" ? value : "5h";
+    void saveTokenLimit({ ...tokenLimitSettings, window });
+  });
+  tokenWindowRow.control.appendChild(windowSelect);
+  syncWindowDisabled();
+
+  const tokenPercentRow = createRow(tokenSection, copy.tokenLimitPercent, copy.tokenLimitPercentHint, "token-limit-percent-row");
+  tokenPercentRow.control.appendChild(percentInput);
+  percentInput.addEventListener("change", () => {
+    const raw = Number(percentInput.value);
+    if (!Number.isInteger(raw) || raw < 25 || raw > 100) {
+      tokenError.textContent = copy.tokenLimitPercentHint;
+      tokenError.hidden = false;
+      percentInput.value = String(tokenLimitSettings.warningPercent);
+      return;
+    }
+    void saveTokenLimit({ ...tokenLimitSettings, warningPercent: raw });
+  });
+  syncPercentDisabled();
+  tokenSection.appendChild(tokenError);
+
   const clientPane = createPane("pane-about");
   const clientGroup = createSection(clientPane);
   clientGroup.setAttribute("aria-labelledby", clientHeadId);
@@ -1004,6 +1133,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     ["privacy", privacyPane],
     ["usage", usagePane],
     ["system", systemPane],
+    ["notifications", notificationPane],
     ["about", clientPane],
   ]);
 

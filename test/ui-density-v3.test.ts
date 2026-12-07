@@ -26,7 +26,7 @@ test("provider controls and rows use the compact shared density", () => {
   assert.match(css, /\.pv-button\s*\{[\s\S]*?height:\s*32px/);
   assert.match(css, /\.pv-row-button\s*\{[\s\S]*?padding:\s*12px 14px/);
   assert.match(css, /\.pv-field\s*\{[\s\S]*?padding:\s*12px 0/);
-  assert.match(css, /\.pv-input\s*\{[\s\S]*?height:\s*30px/);
+  assert.match(css, /\.pv-input\s*\{[\s\S]*?height:\s*var\(--harbor-control-height\)/);
 });
 
 test("usage heatmap and its legend use a blue intensity scale", () => {

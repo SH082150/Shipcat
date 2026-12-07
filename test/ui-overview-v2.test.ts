@@ -311,6 +311,6 @@ test("overview.css: 复用 shell 反色 token 与通知条样式", () => {
     /html\[data-theme="dark"\]\s*\{[\s\S]*?--harbor-inverse-text:\s*#0b0b0b/i,
     "深色模式主按钮必须黑字",
   );
-  assert.match(shell, /--harbor-switch-on:\s*#[0-9a-f]{6}/i);
+  assert.match(shell, /--harbor-accent:\s*#2370cd/i);
   assert.match(css, /\.ov-notice-toggle::-webkit-details-marker/);
 });

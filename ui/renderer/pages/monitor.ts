@@ -32,17 +32,16 @@ export function renderMonitorPage(context: PageContext): string {
       </div>
       <div class="page-actions monitor-actions">
         <div class="monitor-tools">
-          <div class="monitor-search" data-monitor-search data-open="false">
-            <button type="button" class="monitor-search-toggle" data-monitor-action="search-open" aria-label="${escapeHtml(t.t("monitor.search.aria"))}" title="${escapeHtml(t.t("monitor.search.aria"))}">${iconSvg("search", "monitor-search-icon")}</button>
-            <div class="monitor-search-field">
+          <div class="harbor-search monitor-search" data-monitor-search data-open="false">
+            <button type="button" class="harbor-search-toggle monitor-search-toggle" data-monitor-action="search-open" aria-label="${escapeHtml(t.t("monitor.search.aria"))}" title="${escapeHtml(t.t("monitor.search.aria"))}">${iconSvg("search", "monitor-search-icon")}</button>
+            <div class="harbor-search-field monitor-search-field">
               ${iconSvg("search", "monitor-search-icon")}
               <input type="search" data-monitor-query aria-label="${escapeHtml(t.t("monitor.search.aria"))}" placeholder="${escapeHtml(t.t("monitor.search.placeholder"))}" autocomplete="off" spellcheck="false" />
-              <button type="button" class="monitor-search-close" data-monitor-action="search-close" aria-label="${escapeHtml(t.t("monitor.search.close"))}">${iconSvg("close", "monitor-search-close-icon")}</button>
+              <button type="button" class="harbor-search-close monitor-search-close" data-monitor-action="search-close" aria-label="${escapeHtml(t.t("monitor.search.close"))}">${iconSvg("close", "monitor-search-close-icon")}</button>
             </div>
           </div>
-          <button type="button" class="monitor-square" data-monitor-action="refresh" aria-label="${escapeHtml(t.t("monitor.refresh"))}" title="${escapeHtml(t.t("monitor.refresh"))}">${iconSvg("refresh", "monitor-icon")}</button>
+          <button type="button" class="harbor-icon-button monitor-square" data-monitor-action="refresh" aria-label="${escapeHtml(t.t("monitor.refresh"))}" title="${escapeHtml(t.t("monitor.refresh"))}">${iconSvg("refresh", "monitor-icon")}</button>
         </div>
-        <nav class="monitor-tabs" aria-label="${escapeHtml(t.t("monitor.tabs.aria"))}">${tabs}</nav>
       </div>
     </header>
 
@@ -53,14 +52,17 @@ export function renderMonitorPage(context: PageContext): string {
           <p>${escapeHtml(t.t("monitor.limit.description"))}</p>
         </div>
         <div class="monitor-limit-tools">
-          <select class="monitor-limit-select" data-monitor-limit-select aria-label="${escapeHtml(t.t("monitor.limit.selectLabel"))}"></select>
-          <button type="button" class="monitor-square" data-monitor-action="limit-refresh" aria-label="${escapeHtml(t.t("monitor.limit.refresh"))}" title="${escapeHtml(t.t("monitor.limit.refresh"))}">${iconSvg("refresh", "monitor-icon")}</button>
+          <select class="harbor-input monitor-limit-select" data-monitor-limit-select aria-label="${escapeHtml(t.t("monitor.limit.selectLabel"))}"></select>
+          <button type="button" class="harbor-icon-button monitor-square" data-monitor-action="limit-refresh" aria-label="${escapeHtml(t.t("monitor.limit.refresh"))}" title="${escapeHtml(t.t("monitor.limit.refresh"))}">${iconSvg("refresh", "monitor-icon")}</button>
         </div>
       </header>
       <div class="monitor-limit-body" data-monitor-limit-body></div>
     </section>
 
-    <h2 class="monitor-section-title">${escapeHtml(t.t("monitor.section.events"))}</h2>
+    <div class="monitor-section-head">
+      <h2 class="monitor-section-title">${escapeHtml(t.t("monitor.section.events"))}</h2>
+      <nav class="harbor-segmented monitor-tabs" aria-label="${escapeHtml(t.t("monitor.tabs.aria"))}">${tabs}</nav>
+    </div>
 
     <section class="monitor-block">
       <div class="monitor-summary">
@@ -125,7 +127,7 @@ export function renderMonitorPage(context: PageContext): string {
           <h2 id="monitor-dialog-title" data-monitor-dialog-title>${escapeHtml(t.t("monitor.detail.title"))}</h2>
           <p data-monitor-dialog-sub></p>
         </div>
-        <button type="button" class="monitor-square" data-monitor-action="dialog-close" aria-label="${escapeHtml(t.t("monitor.dialog.close"))}">${iconSvg("close", "monitor-icon")}</button>
+        <button type="button" class="harbor-icon-button monitor-square" data-monitor-action="dialog-close" aria-label="${escapeHtml(t.t("monitor.dialog.close"))}">${iconSvg("close", "monitor-icon")}</button>
       </div>
       <div class="monitor-dialog-body">
         <dl class="monitor-detail" data-monitor-dialog-fields></dl>

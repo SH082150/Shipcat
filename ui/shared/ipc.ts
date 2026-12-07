@@ -26,6 +26,7 @@ export interface ProviderSummary {
 
 export interface ProviderDetail extends ProviderSummary {
   readonly apiKey: string;
+  readonly headers: Readonly<Record<string, string>>;
 }
 
 export interface ProviderInput {
@@ -33,6 +34,7 @@ export interface ProviderInput {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly scheme: ProviderAuthScheme;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface ProviderPatch {
@@ -40,6 +42,7 @@ export interface ProviderPatch {
   readonly baseUrl?: string;
   readonly apiKey?: string;
   readonly scheme?: ProviderAuthScheme;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export type ProfileMode = "standard" | "advanced" | "readOnly";
@@ -48,6 +51,8 @@ export type GatewayAuthScheme = "x-api-key" | "bearer";
 export interface ModelEntry {
   readonly name: string;
   readonly labelOverride?: string;
+  /** 模型选择器里标题下的描述（仅高级配置经网关下发）。 */
+  readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: string;
@@ -64,6 +69,7 @@ export interface ModelEntry {
 export interface ModelInput {
   readonly name: string;
   readonly labelOverride?: string;
+  readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: string;
@@ -254,6 +260,7 @@ export interface LimitProfileSummaryDto {
 export interface LimitProfileDetailDto extends LimitProfileSummaryDto {
   readonly script: string;
   readonly timeoutMs: number;
+  readonly queryIntervalMinutes: number;
 }
 
 export interface LimitProfileInputDto {
@@ -262,6 +269,7 @@ export interface LimitProfileInputDto {
   readonly script: string;
   readonly timeoutMs?: number;
   readonly enabled?: boolean;
+  readonly queryIntervalMinutes?: number;
 }
 
 export interface LimitProfilePatchDto {
@@ -269,6 +277,7 @@ export interface LimitProfilePatchDto {
   readonly script?: string;
   readonly timeoutMs?: number;
   readonly enabled?: boolean;
+  readonly queryIntervalMinutes?: number;
 }
 
 export type LimitWindowKeyDto = "5h" | "7d" | "30d";
@@ -299,6 +308,8 @@ export interface LimitWindowDto {
   readonly key: LimitWindowKeyDto;
   readonly range: { readonly start: number; readonly end: number } | null;
   readonly remote: LimitRemoteDto;
+  /** 由 core 统一计算；无法计算时为 null。 */
+  readonly remainingPercent: number | null;
   readonly local: LimitLocalUsageDto | null;
 }
 
@@ -339,6 +350,14 @@ export interface LimitTestResultDto {
     readonly balance?: LimitBalanceDto;
   };
   readonly error?: string;
+}
+
+/** 自适应用量提醒设置（设置页「通知」章节使用）。 */
+export interface TokenLimitSettingsDto {
+  readonly enabled: boolean;
+  readonly warningPercent: number;
+  /** 参与换算的额度窗口：5h / 7d / 30d。 */
+  readonly window: "5h" | "7d" | "30d";
 }
 
 /** 用量采集来源（设置页「用量」章节使用）。 */
@@ -411,6 +430,11 @@ export const CHANNELS = {
   },
   limit: {
     view: "claude-harbor:limit:view",
+    changed: "claude-harbor:limit:changed",
+  },
+  tokenLimit: {
+    get: "claude-harbor:token-limit:get",
+    save: "claude-harbor:token-limit:save",
   },
   dialog: {
     pickDirectory: "claude-harbor:dialog:pick-directory",
@@ -473,6 +497,11 @@ export interface CoreBridge {
   };
   readonly limit: {
     view(input: LimitViewQueryDto): Promise<AppResult<LimitViewDto>>;
+    onChanged(callback: (profileId: string) => void): () => void;
+  };
+  readonly tokenLimit: {
+    get(): Promise<AppResult<TokenLimitSettingsDto>>;
+    save(input: TokenLimitSettingsDto): Promise<AppResult<TokenLimitSettingsDto>>;
   };
   readonly dialog: {
     pickDirectory(): Promise<AppResult<string | null>>;

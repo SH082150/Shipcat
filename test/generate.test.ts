@@ -26,6 +26,7 @@ test("高级配置（§4.1 快照）：透传块展开 + 管理键 + 条目删 p
       {
         name: "claude-sonnet-main",
         labelOverride: "DeepSeek 主力",
+        descriptionOverride: "DeepSeek · deepseek-chat",
         anthropicFamilyTier: "sonnet",
         behavesAs: "claude-sonnet-5-5",
         provider: "7c1ee8a2-3f4b-4c5d-9e0f-1234567890ab",
@@ -49,7 +50,7 @@ test("高级配置（§4.1 快照）：透传块展开 + 管理键 + 条目删 p
       anthropicFamilyTier: "sonnet",
       behavesAs: "claude-sonnet-5-5",
     },
-  ]); // ③ 条目：provider / upstreamModel 已删，其余原样
+  ]); // ③ 条目：provider / upstreamModel / descriptionOverride 已删，其余原样
   assert.ok(!("version" in out));
   assert.ok(!("mode" in out));
   assert.ok(!("port" in out));
@@ -84,6 +85,7 @@ test("标准配置（§4.2 快照）：三件套同键复制自供应商、beare
       {
         name: "claude-sonnet-4-5",
         labelOverride: "Kimi 主力",
+        descriptionOverride: "Kimi · kimi-k2",
         anthropicFamilyTier: "sonnet",
         behavesAs: "claude-sonnet-4-5",
         provider: "8d2ee8a2-3f4b-4c5d-9e0f-1234567890cd",

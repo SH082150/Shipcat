@@ -25,6 +25,8 @@ export interface HarborPaths {
   readonly limitProfilesDir: string;
   /** limitprofiles/_meta.json 全路径。 */
   readonly limitProfilesMeta: string;
+  /** Desktop 状态栏程序读取的文案文件（第一行即状态行）。 */
+  readonly statusLineFile: string;
 }
 
 /** Claude 侧（Desktop configLibrary）的全部路径。 */
@@ -49,6 +51,7 @@ export function harborPaths(home: string = resolveHome(), opts?: PlatformOptions
     profilesMeta: join(profilesDir, "_meta.json"),
     limitProfilesDir,
     limitProfilesMeta: join(limitProfilesDir, "_meta.json"),
+    statusLineFile: join(harborHome, "status-line.txt"),
   };
 }
 

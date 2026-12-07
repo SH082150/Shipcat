@@ -176,14 +176,14 @@ export function createSyncModal(options: SyncModalOptions): HTMLElement {
     const value = finalValueOf(field);
     const disabled = !field.importable && field.kind !== "secret" ? " disabled" : "";
     if (field.kind === "boolean") {
-      return `<select class="sync-input" data-final="${escapeHtml(key)}">
+      return `<select class="harbor-input sync-input" data-final="${escapeHtml(key)}">
         <option value="true"${value === "true" ? " selected" : ""}>${copy.on}</option>
         <option value="false"${value === "false" ? " selected" : ""}>${copy.off}</option>
       </select>`;
     }
     const choices = SELECT_OPTIONS[field.field];
     if (field.kind === "select" && choices !== undefined) {
-      return `<select class="sync-input" data-final="${escapeHtml(key)}"${disabled}>
+      return `<select class="harbor-input sync-input" data-final="${escapeHtml(key)}"${disabled}>
         ${choices
           .map(
             ([option, label]) =>
@@ -193,7 +193,7 @@ export function createSyncModal(options: SyncModalOptions): HTMLElement {
       </select>`;
     }
     const type = field.kind === "secret" ? "password" : field.kind === "number" ? "number" : "text";
-    return `<input class="sync-input" type="${type}" data-final="${escapeHtml(key)}" value="${escapeHtml(value)}"${disabled}>`;
+    return `<input class="harbor-input sync-input" type="${type}" data-final="${escapeHtml(key)}" value="${escapeHtml(value)}"${disabled}>`;
   };
 
   const itemName = (field: SyncField): string => {
@@ -261,7 +261,7 @@ export function createSyncModal(options: SyncModalOptions): HTMLElement {
           <td class="sync-item">${escapeHtml(copy.models)} › ${escapeHtml(model.name)} › ${escapeHtml(copy.provider)}</td>
           <td class="sync-value">${copy.absent}</td>
           <td class="sync-value">${copy.absent}</td>
-          <td class="sync-final"><select class="sync-input" data-model-provider>
+          <td class="sync-final"><select class="harbor-input sync-input" data-model-provider>
             <option value="">${escapeHtml(copy.chooseProvider)}</option>${providerOptions}
           </select></td>
         </tr>`
@@ -271,7 +271,7 @@ export function createSyncModal(options: SyncModalOptions): HTMLElement {
           <td class="sync-item">${escapeHtml(copy.models)} › ${escapeHtml(model.name)} › ${escapeHtml(copy.upstream)}</td>
           <td class="sync-value">${copy.absent}</td>
           <td class="sync-value">${copy.absent}</td>
-          <td class="sync-final"><input class="sync-input" type="text" data-model-upstream value="${escapeHtml(model.upstreamModel ?? "")}"></td>
+          <td class="sync-final"><input class="harbor-input sync-input" type="text" data-model-upstream value="${escapeHtml(model.upstreamModel ?? "")}"></td>
         </tr>`
       : "";
     const rows = fields + extraRows + upstreamRow;
@@ -289,7 +289,7 @@ export function createSyncModal(options: SyncModalOptions): HTMLElement {
       <td class="sync-item">${escapeHtml(copy.passthrough)} › ${escapeHtml(GROUP_LABELS.passthrough)} › ${escapeHtml(draft.key)}</td>
       <td class="sync-value">${copy.absent}</td>
       <td class="sync-value">${copy.absent}</td>
-      <td class="sync-final"><input class="sync-input" type="text" data-final="${escapeHtml(draft.key)}" value="${escapeHtml(draft.value)}"><label class="sync-delete"><input type="checkbox" data-delete>${copy.deleteItem}</label></td>
+      <td class="sync-final"><input class="harbor-input sync-input" type="text" data-final="${escapeHtml(draft.key)}" value="${escapeHtml(draft.value)}"><label class="sync-delete"><input type="checkbox" data-delete>${copy.deleteItem}</label></td>
     </tr>`,
   );
 
@@ -323,8 +323,8 @@ export function createSyncModal(options: SyncModalOptions): HTMLElement {
     <p class="sync-error" data-sync-error hidden></p>
   </div>
   <footer class="sync-foot">
-    <button type="button" class="sync-button sync-button--ghost" data-sync-back>${copy.back}</button>
-    <button type="button" class="sync-button sync-button--primary" data-sync-apply>${copy.apply}</button>
+    <button type="button" class="harbor-button harbor-button--ghost sync-button sync-button--ghost" data-sync-back>${copy.back}</button>
+    <button type="button" class="harbor-button harbor-button--primary sync-button sync-button--primary" data-sync-apply>${copy.apply}</button>
   </footer>`;
 
   const error = dialog.querySelector<HTMLElement>("[data-sync-error]")!;

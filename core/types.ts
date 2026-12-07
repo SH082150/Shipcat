@@ -22,6 +22,8 @@ export interface Provider {
   readonly inferenceGatewayApiKey: string;
   /** 认证方式：x-api-key 或 bearer。与 Desktop 同键名。 */
   readonly inferenceGatewayAuthScheme: "x-api-key" | "bearer";
+  /** 该供应商专用的附加请求头；值可使用通用 {{sessionId}} 占位符。 */
+  readonly inferenceGatewayHeaders?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -35,6 +37,8 @@ export interface ModelEntry {
   readonly name: string;
   /** 模型选择器里显示的名字；留空时 Desktop 自动格式化。 */
   readonly labelOverride?: string;
+  /** 模型选择器里标题下的描述；仅高级配置经网关 /v1/models 下发，不写入 Desktop profile。 */
+  readonly descriptionOverride?: string;
   /** 提供 1M 上下文变体。 */
   readonly supports1m?: boolean;
   /** 只显示 1M 选项（依赖 supports1m）。 */
@@ -71,11 +75,23 @@ export interface AdvancedModelEntry extends ModelEntry {
   readonly upstreamModel: string;
 }
 
+/**
+ * Desktop 本地 token 限额（系统字段，由主进程按额度数据计算写入，
+ * 不出现在透传 UI；生成时写入 Desktop 根键）。
+ */
+export interface TokenLimitSpec {
+  readonly maxTokens: number;
+  readonly windowHours: number;
+  readonly warningPercent: number;
+}
+
 interface ProfileBase {
   /** 格式版本，固定 1。 */
   readonly version: 1;
   /** 透传块：profile 级 Desktop 字段，生成时原样合并。 */
   readonly claude?: ClaudePassthrough;
+  /** 本地 token 限额；无额度数据时不存在（等同未配置）。 */
+  readonly tokenLimit?: TokenLimitSpec;
 }
 
 /**

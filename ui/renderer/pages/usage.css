@@ -5,17 +5,19 @@
    ========================================================================== */
 
 .page--usage {
-  --usage-fg: var(--harbor-text, #0b0b0b);
-  --usage-muted: var(--harbor-text-secondary, #52514e);
-  --usage-faint: var(--harbor-text-tertiary, #898781);
+  --usage-fg: var(--harbor-text);
+  --usage-muted: var(--harbor-text-secondary);
+  --usage-faint: var(--harbor-text-tertiary);
   --usage-line: color-mix(in srgb, var(--usage-fg) 12%, transparent);
   --usage-line-strong: color-mix(in srgb, var(--usage-fg) 24%, transparent);
   --usage-hover: color-mix(in srgb, var(--usage-fg) 5%, transparent);
+  --usage-accent: var(--harbor-accent);
+  --usage-accent-soft: var(--harbor-accent-soft);
+  /* 数据色与界面 accent 分离：以下三色已通过 light/dark CVD 验证。 */
   --usage-blue: #2a78d6;
-  --usage-blue-soft: color-mix(in srgb, var(--usage-blue) 11%, transparent);
-  --usage-chat: #3f7ff2;
-  --usage-cowork: #e8863f;
-  --usage-code: #12a189;
+  --usage-chat: #2a78d6;
+  --usage-cowork: #eb6834;
+  --usage-code: #1baf7a;
   --usage-font-display: var(--harbor-font-display);
   --usage-cell-empty: color-mix(in srgb, var(--usage-fg) 7%, transparent);
   --usage-level-1: color-mix(in srgb, var(--usage-blue) 24%, transparent);
@@ -25,12 +27,18 @@
 }
 
 html[data-theme="dark"] .page--usage {
-  --usage-blue: #2a78d6;
+  --usage-blue: #3987e5;
+  --usage-chat: #3987e5;
+  --usage-cowork: #d95926;
+  --usage-code: #199e70;
 }
 
 @media (prefers-color-scheme: dark) {
   html:not([data-theme]) .page--usage {
-    --usage-blue: #2a78d6;
+    --usage-blue: #3987e5;
+    --usage-chat: #3987e5;
+    --usage-cowork: #d95926;
+    --usage-code: #199e70;
   }
 }
 
@@ -116,8 +124,8 @@ html[data-theme="dark"] .page--usage {
 }
 
 .page--usage .usage-range-button[aria-pressed="true"] {
-  color: var(--usage-blue);
-  background: var(--usage-blue-soft);
+  color: var(--usage-accent);
+  background: var(--usage-accent-soft);
   font-weight: 600;
 }
 
@@ -231,12 +239,12 @@ html[data-theme="dark"] .page--usage {
 .page--usage .usage-overall-total {
   margin-top: 4px;
   color: var(--usage-fg);
-  font-family: var(--usage-font-display);
+  font-family: var(--harbor-font-sans);
   font-size: 28px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.05;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
 }
 
 .page--usage .usage-overall-caption {
@@ -491,7 +499,7 @@ html[data-theme="dark"] .page--usage {
 }
 
 html:not([data-theme="dark"]) .page--usage .usage-mode-switch button.is-active {
-  border-color: var(--usage-blue);
+  border-color: var(--usage-accent);
 }
 
 .page--usage .usage-mode-switch svg {

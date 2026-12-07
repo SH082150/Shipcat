@@ -43,6 +43,8 @@ export interface GatewayOptions {
 export interface GatewayHandle {
   /** 实际监听端口（= 启动入参 port）。 */
   readonly port: number;
+  /** 供应商地址、密钥或 Header 更新后重建路由快照，无需中断监听。 */
+  reload(): void;
   /** 掐断所有在途 socket 后关闭 server。 */
   close(): Promise<void>;
 }
@@ -135,7 +137,7 @@ async function dispatch(
  * 端口被占 → reject（中文提示，告知换端口）。
  */
 export async function startGateway(opts: GatewayOptions): Promise<GatewayHandle> {
-  const routes = buildRoutes(opts.entries, opts.resolveProvider);
+  let routes = buildRoutes(opts.entries, opts.resolveProvider);
   const sockets = new Set<Socket>();
   const server: Server = createServer((req, res) => {
     dispatch(req, res, opts, routes).catch((err: unknown) => {
@@ -179,6 +181,10 @@ export async function startGateway(opts: GatewayOptions): Promise<GatewayHandle>
   console.log(`网关已启动：http://${host}:${boundPort}（路由 ${routes.size} 条）`);
   return {
     port: boundPort,
+    reload(): void {
+      routes = buildRoutes(opts.entries, opts.resolveProvider);
+      console.log(`网关路由已刷新：${routes.size} 条`);
+    },
     async close(): Promise<void> {
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve, reject) => {

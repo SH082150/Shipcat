@@ -9,6 +9,7 @@ import type {
   AppError,
   AppResult,
   CoreBridge,
+  TokenLimitSettingsDto,
   GatewayStatus,
   LimitProfileDetailDto,
   LimitProfileInputDto,
@@ -128,6 +129,14 @@ export const limitProfilesApi = {
 
 export const limitApi = {
   view: (input: LimitViewQueryDto): Promise<LimitViewDto> => unwrap(bridge().limit.view(input)),
+  onChanged: (callback: (profileId: string) => void): (() => void) =>
+    bridge().limit.onChanged(callback),
+};
+
+export const tokenLimitApi = {
+  get: (): Promise<TokenLimitSettingsDto> => unwrap(bridge().tokenLimit.get()),
+  save: (input: TokenLimitSettingsDto): Promise<TokenLimitSettingsDto> =>
+    unwrap(bridge().tokenLimit.save(input)),
 };
 
 export const overviewApi = { get: (): Promise<OverviewData> => unwrap(bridge().overview.get()) };

@@ -15,6 +15,7 @@ import type {
   SettingsTheme,
 } from "../ui/renderer/settings/settings.ts";
 
+
 type Init = Record<string, unknown>;
 
 class FakeEvent {
@@ -247,6 +248,10 @@ interface MountOptions {
   localUsername?: string;
   avatar?: string;
   hideDock?: boolean;
+  tokenLimit?: { enabled: boolean; warningPercent: number };
+  onSaveTokenLimit?: (
+    settings: { enabled: boolean; warningPercent: number },
+  ) => Promise<{ ok: boolean; value?: { enabled: boolean; warningPercent: number }; error?: string }>;
   pickAvatar?: () => Promise<string | null>;
   onName?: (name: string) => void;
   onAvatar?: (avatar: string) => void;
@@ -309,6 +314,8 @@ function mount(options: MountOptions = {}) {
     ...(options.onSaveUsageTimezone
       ? { onSaveUsageTimezone: options.onSaveUsageTimezone }
       : {}),
+    ...(options.tokenLimit ? { tokenLimit: options.tokenLimit } : {}),
+    ...(options.onSaveTokenLimit ? { onSaveTokenLimit: options.onSaveTokenLimit } : {}),
     onThemeChange: (mode) => themes.push(mode),
     onClose: () => {
       closes += 1;
@@ -343,8 +350,8 @@ const NAV_SECTIONS = [
   ["about", "关于"],
 ] as const;
 
-test("菜单顺序为常规、隐私、用量、系统、关于，且不显示版本号", () => {
-  assert.deepEqual([...SETTINGS_SECTIONS], ["general", "privacy", "usage", "system", "about"]);
+test("菜单顺序为常规、隐私、用量、系统、通知、关于，且不显示版本号", () => {
+  assert.deepEqual([...SETTINGS_SECTIONS], ["general", "privacy", "usage", "system", "notifications", "about"]);
 
   const modal = mount();
   try {
@@ -352,11 +359,11 @@ test("菜单顺序为常规、隐私、用量、系统、关于，且不显示�
     const navs = findAll(root, (element) => (element.getAttribute("data-role") ?? "").startsWith("nav-"));
     assert.deepEqual(
       navs.map((nav) => nav.getAttribute("data-section")),
-      ["general", "privacy", "usage", "system", "about"],
+      ["general", "privacy", "usage", "system", "notifications", "about"],
     );
     assert.deepEqual(
       navs.map((nav) => textOf(nav)),
-      ["常规", "隐私", "用量", "系统", "关于"],
+      ["常规", "隐私", "用量", "系统", "通知", "关于"],
     );
     assert.equal(roleCount(root, "nav-client"), 0);
 
@@ -374,7 +381,7 @@ test("英语界面：菜单与章节标题使用英文", () => {
   try {
     const { root } = modal;
     const navs = findAll(root, (element) => (element.getAttribute("data-role") ?? "").startsWith("nav-"));
-    assert.deepEqual(navs.map(textOf), ["General", "Privacy", "Usage", "System", "About"]);
+    assert.deepEqual(navs.map(textOf), ["General", "Privacy", "Usage", "System", "Notifications", "About"]);
     assert.equal(textOf(byRole(root, "section-title")), "General");
     byRole(root, "nav-system").click();
     assert.equal(textOf(byRole(root, "section-title")), "System");
@@ -385,7 +392,7 @@ test("英语界面：菜单与章节标题使用英文", () => {
   }
 });
 
-test("initialSection 支持常规、隐私、系统、关于及 client-info 别名", () => {
+test("initialSection 支持常规、隐私、系统、通知、关于及 client-info 别名", () => {
   const cases: readonly (readonly [SettingsSection, string, string | null])[] = [
     ["general", "常规", "general"],
     ["privacy", "隐私", "privacy"],
@@ -480,7 +487,7 @@ test("常规页的了解更多进入关于章节，并同步菜单高亮", () =>
     assert.equal(byRole(root, "nav-about").getAttribute("aria-current"), "page");
     const info = textOf(byRole(root, "pane-about"));
     assert.match(info, /Shipcat/);
-    assert.match(info, /0\.3\.2/);
+    assert.match(info, /0\.4\.0/);
   } finally {
     modal.cleanup();
   }
@@ -540,11 +547,11 @@ test("隐私页给出本地优先声明与存储说明", () => {
   }
 });
 
-test("系统页显示 0.3.2 与开机自启开关", () => {
+test("系统页显示 0.4.0 与开机自启开关", () => {
   const modal = mount({ section: "system" });
   try {
     const { root } = modal;
-    assert.equal(textOf(byRole(root, "app-version")), "0.3.2");
+    assert.equal(textOf(byRole(root, "app-version")), "0.4.0");
 
     const launch = byRole(root, "launch-at-login");
     assert.equal(launch.getAttribute("role"), "switch");
@@ -655,7 +662,7 @@ test("样式约束：居中遮罩、细线、无卡片外框、蓝色开关与�
   assert.match(css, /\.ch-settings-theme-option\s*\{/);
   assert.match(css, /\.ch-settings-theme-preview\s*\{/);
 
-  assert.match(css, /--ch-switch-on:\s*#[0-9a-f]{6}/i);
+  assert.match(css, /--ch-switch-on:\s*var\(--harbor-accent\)/i);
   assert.match(css, /\.ch-settings-switch\[aria-checked="true"\][\s\S]*?var\(--ch-switch-on\)/);
   assert.doesNotMatch(css, /\.ch-settings-switch[^{]*\{[^}]*--ch-brand/);
 
@@ -839,6 +846,52 @@ test("用量页：展示来源路径，切换/移除/添加都会保存", async 
     tzSelect.dispatchEvent(new FakeEvent("change"));
     await settle();
     assert.deepEqual(savedTz, ["Etc/GMT-5"]);
+  } finally {
+    modal.cleanup();
+  }
+});
+
+test("通知页：自适应用量提醒开关与预警百分比（25–100）", async () => {
+  const saved: { enabled: boolean; warningPercent: number }[] = [];
+  const modal = mount({
+    section: "notifications",
+    tokenLimit: { enabled: false, warningPercent: 75, window: "5h" },
+    onSaveTokenLimit: async (settings) => {
+      saved.push(settings);
+      return { ok: true, value: settings };
+    },
+  });
+  try {
+    const { root } = modal;
+    assert.equal(textOf(byRole(root, "section-title")), "通知");
+    assert.equal(byRole(root, "token-limit-enabled").getAttribute("aria-checked"), "false");
+    assert.equal(byRole(root, "token-limit-percent").value, "75");
+    assert.equal(byRole(root, "token-limit-percent").disabled, true, "关闭时百分比不可编辑");
+
+    byRole(root, "token-limit-enabled").click();
+    await flushFocus();
+    assert.equal(saved[0]?.enabled, true);
+    assert.equal(byRole(root, "token-limit-percent").disabled, false);
+
+    byRole(root, "token-limit-percent").value = "90";
+    byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.deepEqual(saved[1], { enabled: true, warningPercent: 90, window: "5h" });
+
+    byRole(root, "token-limit-percent").value = "10";
+    byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(saved.length, 2, "越界值不保存");
+    assert.equal(byRole(root, "token-limit-percent").value, "90", "非法值回滚");
+    assert.equal(byRole(root, "token-limit-error").hidden, false);
+
+    // 统计窗口：默认 5h，可切换 7d / 30d 并保存
+    const windowSelect = byRole(root, "token-limit-window") as unknown as HTMLSelectElement;
+    assert.equal(windowSelect.value, "5h");
+    windowSelect.value = "7d";
+    windowSelect.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.deepEqual(saved[2], { enabled: true, warningPercent: 90, window: "7d" });
   } finally {
     modal.cleanup();
   }

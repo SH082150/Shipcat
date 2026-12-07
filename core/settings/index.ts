@@ -21,11 +21,32 @@ export interface SettingsSource {
   readonly enabled: boolean;
 }
 
+/** Desktop 状态栏：开关 + 写进高级档案透传的命令路径。 */
+export interface StatusLineSettings {
+  readonly enabled: boolean;
+}
+
+/** 自适应用量提醒：全局开关 + 预警百分比（25–100）。 */
+/** 参与换算的额度窗口。 */
+export type TokenLimitWindow = "5h" | "7d" | "30d";
+
+export const TOKEN_LIMIT_WINDOWS: readonly TokenLimitWindow[] = ["5h", "7d", "30d"];
+export const TOKEN_LIMIT_WINDOW_DEFAULT: TokenLimitWindow = "5h";
+
+export interface TokenLimitSettings {
+  readonly enabled: boolean;
+  readonly warningPercent: number;
+  /** 用哪个供应商额度窗口换算 Desktop 限额（默认 5 小时）。 */
+  readonly window: TokenLimitWindow;
+}
+
 export interface Settings {
   readonly version: 1;
   readonly usage: {
     readonly sources: readonly SettingsSource[];
   };
+  readonly statusLine: StatusLineSettings;
+  readonly tokenLimit: TokenLimitSettings;
 }
 
 export const DEFAULT_SOURCE: SettingsSource = {
@@ -35,10 +56,21 @@ export const DEFAULT_SOURCE: SettingsSource = {
   enabled: true,
 };
 
+/** 预警百分比允许范围（官方 1–100，我们收窄到 25–100 以减少小占比时的粒度误差）。 */
+export const TOKEN_LIMIT_WARNING_MIN = 25;
+export const TOKEN_LIMIT_WARNING_MAX = 100;
+export const TOKEN_LIMIT_WARNING_DEFAULT = 75;
+
 export function defaultSettings(): Settings {
   return {
     version: 1,
     usage: { sources: [{ ...DEFAULT_SOURCE }] },
+    statusLine: { enabled: false },
+    tokenLimit: {
+      enabled: false,
+      warningPercent: TOKEN_LIMIT_WARNING_DEFAULT,
+      window: TOKEN_LIMIT_WINDOW_DEFAULT,
+    },
   };
 }
 
@@ -65,14 +97,11 @@ function normalizeSource(value: unknown): SettingsSource | null {
   };
 }
 
-/** 把任意 JSON 归一成合法配置；结构不可用时返回默认值。 */
-export function normalizeSettings(value: unknown): Settings {
-  if (value === null || typeof value !== "object") return defaultSettings();
-  const raw = value as Record<string, unknown>;
-  const usage = raw.usage;
-  if (usage === null || typeof usage !== "object") return defaultSettings();
-  const rawSources = (usage as Record<string, unknown>).sources;
-  if (!Array.isArray(rawSources)) return defaultSettings();
+function normalizeUsage(value: unknown): Settings["usage"] {
+  const fallback = defaultSettings().usage;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return fallback;
+  const rawSources = (value as Record<string, unknown>).sources;
+  if (!Array.isArray(rawSources)) return fallback;
 
   const seen = new Set<string>();
   const sources: SettingsSource[] = [];
@@ -83,7 +112,51 @@ export function normalizeSettings(value: unknown): Settings {
     sources.push(source);
   }
   // 空数组是合法状态：用户可以把所有来源都删掉，停止采集。
-  return { version: 1, usage: { sources } };
+  return { sources };
+}
+
+function normalizeStatusLine(value: unknown): StatusLineSettings {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { enabled: false };
+  }
+  const raw = value as Record<string, unknown>;
+  return { enabled: raw.enabled === true };
+}
+
+function normalizeTokenLimit(value: unknown): TokenLimitSettings {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return {
+      enabled: false,
+      warningPercent: TOKEN_LIMIT_WARNING_DEFAULT,
+      window: TOKEN_LIMIT_WINDOW_DEFAULT,
+    };
+  }
+  const record = value as Record<string, unknown>;
+  const window = TOKEN_LIMIT_WINDOWS.find((item) => item === record.window) ?? TOKEN_LIMIT_WINDOW_DEFAULT;
+  const raw = record.warningPercent;
+  const warningPercent =
+    typeof raw === "number" &&
+    Number.isFinite(raw) &&
+    Number.isInteger(raw) &&
+    raw >= TOKEN_LIMIT_WARNING_MIN &&
+    raw <= TOKEN_LIMIT_WARNING_MAX
+      ? raw
+      : TOKEN_LIMIT_WARNING_DEFAULT;
+  return { enabled: record.enabled === true, warningPercent, window };
+}
+
+/** 把任意 JSON 归一成合法配置；各章节独立回落，互不擦除。 */
+export function normalizeSettings(value: unknown): Settings {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return defaultSettings();
+  }
+  const raw = value as Record<string, unknown>;
+  return {
+    version: 1,
+    usage: normalizeUsage(raw.usage),
+    statusLine: normalizeStatusLine(raw.statusLine),
+    tokenLimit: normalizeTokenLimit(raw.tokenLimit),
+  };
 }
 
 function ensureParent(file: string): void {

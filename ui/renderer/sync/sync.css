@@ -174,27 +174,7 @@
 .sync-input {
   width: 100%;
   min-width: 0;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--ch-border-strong);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ch-text);
-  font: inherit;
-  font-size: 11.5px;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.sync-input:focus {
-  border-color: var(--ch-text);
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ch-border);
-}
-
-.sync-input:disabled {
-  border-color: var(--ch-border);
-  background: var(--ch-sidebar);
-  color: var(--ch-text-muted);
+  font-size: var(--harbor-font-size-footnote);
 }
 
 .sync-delete {

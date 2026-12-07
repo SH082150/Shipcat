@@ -321,6 +321,7 @@ test("高级配置：双侧一致 → ok:true（baseUrl 指向本地网关）", 
       { home },
     );
     writeClaudeProfile(home, entry.id, {
+      modelDiscoveryEnabled: true,
       inferenceProvider: "gateway",
       inferenceCredentialKind: "static",
       inferenceGatewayBaseUrl: "http://127.0.0.1:8787",

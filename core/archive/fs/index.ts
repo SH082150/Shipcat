@@ -59,19 +59,17 @@ function renameWithRetry(from: string, to: string): void {
 }
 
 /**
- * 原子写 JSON：序列化 → 同目录临时文件 → chmod(mode) → rename 覆盖目标。
- * 不创建目录结构（调用方保证父目录存在）。
- * 成功返回 void，任何异常上抛（临时文件尽力清理后）。
+ * 原子写文本：同目录临时文件 → chmod(mode) → rename 覆盖目标。
+ * 不创建目录结构（调用方保证父目录存在）。任何异常上抛（临时文件尽力清理后）。
  */
-export function atomicWriteJson(path: string, obj: unknown, mode: number): void {
-  const json = JSON.stringify(obj, null, 2) + "\n";
+export function atomicWriteText(path: string, text: string, mode: number): void {
   // 同目录临时文件：rename 原子性只在同一文件系统内成立，绝不能跨目录。
   const tmp = join(
     dirname(path),
     `.${basename(path)}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`,
   );
   try {
-    writeFileSync(tmp, json, { encoding: "utf8", mode });
+    writeFileSync(tmp, text, { encoding: "utf8", mode });
     applyFileMode(tmp, mode);
     renameWithRetry(tmp, path);
   } catch (err) {
@@ -84,6 +82,13 @@ export function atomicWriteJson(path: string, obj: unknown, mode: number): void 
     }
     throw err;
   }
+}
+
+/**
+ * 原子写 JSON：序列化后走 atomicWriteText。
+ */
+export function atomicWriteJson(path: string, obj: unknown, mode: number): void {
+  atomicWriteText(path, JSON.stringify(obj, null, 2) + "\n", mode);
 }
 
 /**

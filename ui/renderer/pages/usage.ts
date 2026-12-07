@@ -289,7 +289,7 @@ export function render(
           <h2 id="usage-history-title">${iconSvg("history", "usage-block-icon")}<span>${escapeHtml(copy.historyTitle)}</span></h2>
           <p>${escapeHtml(copy.historyDescription)}</p>
         </div>
-        <div class="usage-range-switch" role="group" aria-label="${escapeHtml(copy.rangeAria)}">
+        <div class="harbor-segmented usage-range-switch" role="group" aria-label="${escapeHtml(copy.rangeAria)}">
           ${USAGE_RANGES.map((item) => renderRangeButton(item, item === range, language)).join("")}
         </div>
       </header>
@@ -502,7 +502,7 @@ function renderDailyCard(
         <p>${escapeHtml(copy.dailyCardDescription(range))}</p>
       </div>
       <div class="usage-daily-tools">
-        <div class="usage-range-switch" role="group" aria-label="${escapeHtml(copy.dailyRangeAria)}">
+        <div class="harbor-segmented usage-range-switch" role="group" aria-label="${escapeHtml(copy.dailyRangeAria)}">
           ${DAILY_RANGES.map(
             (item) =>
               `<button type="button" class="usage-range-button${item === range ? " is-active" : ""}" data-chart-range="${item}" aria-pressed="${item === range}">${escapeHtml(copy.dailyRange(item))}</button>`,
@@ -523,7 +523,7 @@ function renderDailyModeSwitch(mode: DailyMode, copy: UsageCopy): string {
   const button = (value: DailyMode, label: string, icon: string): string =>
     `<button type="button" class="${value === mode ? "is-active" : ""}" data-chart-mode="${value}" aria-pressed="${value === mode}" aria-label="${escapeHtml(label)}">${icon}</button>`;
 
-  return `<div class="usage-mode-switch" role="group" aria-label="${escapeHtml(copy.dailyModeAria)}">
+  return `<div class="harbor-segmented usage-mode-switch" role="group" aria-label="${escapeHtml(copy.dailyModeAria)}">
     ${button(
       "chart",
       copy.dailyChartAria,

@@ -58,6 +58,7 @@ let liveTimer: number | null = null;
 let limitSeq = 0;
 let searchTimer: number | null = null;
 let unsubscribeUsage: (() => void) | null = null;
+let unsubscribeLimit: (() => void) | null = null;
 let onDocumentClick: ((event: MouseEvent) => void) | null = null;
 let requestSeq = 0;
 
@@ -272,6 +273,12 @@ function limitWindowTitle(key: LimitWindowDto["key"]): string {
   return t.t(`monitor.limit.windowTitle.${key}` as never);
 }
 
+function limitWindowHours(key: LimitWindowDto["key"]): number {
+  if (key === "5h") return 5;
+  if (key === "7d") return 24 * 7;
+  return 24 * 30;
+}
+
 function formatReading(value: number, unit: string, currency?: string): string {
   if (unit === "percent") return `${value.toFixed(1)}%`;
   if (unit === "currency") return `${compactTokens(value)} ${currency ?? ""}`.trim();
@@ -360,25 +367,47 @@ function renderLimitBody(): void {
   body.replaceChildren(...children);
 }
 
-function remainingPercentOf(remote: LimitWindowDto["remote"]): number | null {
-  if (remote.unit === "percent") {
-    const value = remote.remaining ?? (remote.used === undefined ? undefined : 100 - remote.used);
-    return value === undefined ? null : Math.max(0, Math.min(100, value));
-  }
-  if (remote.limit === undefined || remote.limit <= 0) return null;
-  const remaining =
-    remote.remaining ?? (remote.used === undefined ? undefined : remote.limit - remote.used);
-  if (remaining === undefined) return null;
-  return Math.max(0, Math.min(100, (remaining / remote.limit) * 100));
-}
-
 function limitWindowRow(window: LimitWindowDto): HTMLElement {
   const row = el("article", "limit-window");
   row.dataset.key = window.key;
 
-  row.append(el("h3", "limit-window-name", limitWindowTitle(window.key)));
+  // 与 Desktop Usage 一致：标题/重置、整条轨道、用量摘要/百分比三层布局。
+  const head = el("div", "limit-window-head");
+  head.append(el("h3", "limit-window-name", limitWindowTitle(window.key)));
+  if (window.remote.resetAt !== undefined && state !== null) {
+    head.append(
+      el(
+        "span",
+        "limit-window-reset",
+        `${formatStamp(window.remote.resetAt, state.timeZone)} ${t.t("monitor.limit.resetAfter")}`,
+      ),
+    );
+  }
+  row.append(head);
 
-  const meta = el("div", "limit-window-meta");
+  // 进度条按脚本返回的 used / limit 计算，剩余比例使用核心层归一化结果。
+  if (window.remote.used !== undefined && window.remote.limit !== undefined && window.remote.limit > 0) {
+    const percent = (window.remote.used / window.remote.limit) * 100;
+    const clamped = Math.min(100, Math.max(0, percent));
+    const track = el("div", "limit-track");
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", String(clamped));
+    track.setAttribute("aria-label", limitWindowTitle(window.key));
+    if (clamped <= 0) track.dataset.empty = "true";
+    if (clamped > 0) {
+      const fill = el("span", "limit-track-fill");
+      // 与官方 Meter 一致：完整轨道位移，极小用量也保留 8px 的可见填充。
+      fill.style.transform = `translateX(calc(-1 * (100% - min(100%, max(${clamped.toFixed(1)}%, 8px)))))`;
+      if (percent >= 100) fill.dataset.over = "true";
+      else if (percent >= 80) fill.dataset.warn = "true";
+      track.append(fill);
+    }
+    row.append(track);
+  }
+
+  const usage = el("div", "limit-window-usage");
   const summary = el("span", "limit-window-summary");
   if (window.local === null) {
     summary.textContent = t.t("monitor.limit.noReset");
@@ -391,47 +420,36 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
       window.local.totalTokens,
     )} · ${t.t("monitor.limit.cacheHit")} ${hit}`;
   }
-  meta.append(summary);
+  usage.append(summary);
 
-  const side = el("span", "limit-window-side");
-  const remaining = remainingPercentOf(window.remote);
-  if (remaining !== null) {
-    side.append(
+  if (window.remainingPercent !== null) {
+    // 与 Desktop 口径对齐：显示已用百分比（100 − 剩余）。
+    const usedPercent = Math.max(0, 100 - window.remainingPercent);
+    usage.append(
       el(
         "span",
         "limit-window-remaining",
-        t.t("monitor.limit.remainingPct", { percent: remaining.toFixed(1) }),
+        t.t("monitor.limit.usedPct", { percent: usedPercent.toFixed(1) }),
       ),
     );
   }
-  if (window.remote.resetAt !== undefined && state !== null) {
-    side.append(
-      el(
-        "span",
-        "limit-window-reset",
-        `${formatStamp(window.remote.resetAt, state.timeZone)} ${t.t("monitor.limit.resetAfter")}`,
-      ),
-    );
-  }
-  if (side.childElementCount > 0) meta.append(side);
-  row.append(meta);
-
-  // 进度条仍按脚本返回的 used / limit 计算；只做视觉参考，不展示「可用」数字。
-  if (window.remote.used !== undefined && window.remote.limit !== undefined && window.remote.limit > 0) {
-    const percent = (window.remote.used / window.remote.limit) * 100;
-    const track = el("div", "limit-track");
-    track.setAttribute("role", "progressbar");
-    track.setAttribute("aria-valuemin", "0");
-    track.setAttribute("aria-valuemax", "100");
-    track.setAttribute("aria-valuenow", String(Math.min(100, percent)));
-    const fill = el("span", "limit-track-fill");
-    fill.style.width = `${Math.min(100, Math.max(0, percent))}%`;
-    if (percent >= 100) fill.dataset.over = "true";
-    else if (percent >= 80) fill.dataset.warn = "true";
-    track.append(fill);
-    row.append(track);
-  }
+  row.append(usage);
+  row.append(
+    el(
+      "span",
+      "limit-window-provider",
+      t.t("monitor.limit.providerNote", { hours: limitWindowHours(window.key) }),
+    ),
+  );
   return row;
+}
+
+function selectLimitProfile(profileId: string): void {
+  if (state === null || !state.limitProfiles.some((profile) => profile.id === profileId)) return;
+  state.limitSelectedId = profileId;
+  state.limitView = null;
+  renderLimitSelect();
+  void fetchLimit(false);
 }
 
 async function loadLimitProfiles(): Promise<void> {
@@ -698,9 +716,7 @@ export function mountMonitorView(root: HTMLElement, lang: Language): void {
     .querySelector<HTMLSelectElement>("[data-monitor-limit-select]")
     ?.addEventListener("change", (event) => {
       if (state === null) return;
-      state.limitSelectedId = (event.target as HTMLSelectElement).value;
-      state.limitView = null;
-      void fetchLimit(false);
+      selectLimitProfile((event.target as HTMLSelectElement).value);
     });
 
   pageRoot.querySelector<HTMLInputElement>("[data-monitor-query]")?.addEventListener("input", (event) => {
@@ -745,6 +761,9 @@ export function mountMonitorView(root: HTMLElement, lang: Language): void {
   unsubscribeUsage = usageApi.onChanged(() => {
     void loadTimeZone();
   });
+  unsubscribeLimit = limitApi.onChanged((profileId) => {
+    if (state?.limitSelectedId === profileId) void fetchLimit(false, true);
+  });
 
   void loadTimeZone();
   void loadLimitProfiles();
@@ -767,6 +786,8 @@ export function unmountMonitorView(): void {
   unsubscribe = null;
   unsubscribeUsage?.();
   unsubscribeUsage = null;
+  unsubscribeLimit?.();
+  unsubscribeLimit = null;
   if (onDocumentClick !== null) {
     document.removeEventListener("click", onDocumentClick);
     onDocumentClick = null;

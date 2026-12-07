@@ -50,13 +50,13 @@ export function createConfirmDialog(options: ConfirmDialogOptions): HTMLElement 
   }
 
   const actions = create("div", "ch-confirm-actions");
-  const cancel = create("button", "ch-confirm-button");
+  const cancel = create("button", "harbor-button ch-confirm-button");
   cancel.type = "button";
   cancel.setAttribute("data-role", "confirm-cancel");
   cancel.textContent = options.cancelLabel ?? "取消";
   const confirm = create(
     "button",
-    `ch-confirm-button ch-confirm-button--primary${options.tone === "danger" ? " ch-confirm-button--danger" : ""}`,
+    `harbor-button harbor-button--primary ch-confirm-button ch-confirm-button--primary${options.tone === "danger" ? " harbor-button--danger ch-confirm-button--danger" : ""}`,
   );
   confirm.type = "button";
   confirm.setAttribute("data-role", "confirm-accept");

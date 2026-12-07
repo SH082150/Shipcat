@@ -4,6 +4,8 @@
  * 脚本给出每个窗口的 resetAt；Layer 2 的区间固定为
  * `[resetAt - 周期, resetAt]`，周期由窗口 key（5h / 7d / 30d）决定。
  * 没有 resetAt 的窗口只展示远端读数，不生成 Layer 2。
+ * 若 resetAt 超出查询时刻一个周期以上（窗口尚未开始的交界数据），
+ * 区间退回 `[查询时刻 - 周期, 查询时刻]`，避免本地统计恒为 0。
  */
 
 import { sumQuotaRange } from "./windows.ts";
@@ -101,10 +103,16 @@ export function buildLimitView(input: BuildLimitViewInput): LimitView {
     const remote = outcome.result.windows?.[key];
     if (remote === undefined) continue;
     const resetAt = remote.resetAt;
+    const period = QUOTA_WINDOW_PERIOD_MS[key];
+    // 有的供应商在窗口交界时会返回超过一个周期的 resetAt（如 Kimi 的 5h 窗口），
+    // 此时 [resetAt - 周期, resetAt] 整段落在未来，本地统计恒为 0；
+    // 退回以查询时刻为终点的滚动区间，与远端滚动口径一致。
     const range: QuotaRange | null =
       resetAt === undefined
         ? null
-        : { start: resetAt - QUOTA_WINDOW_PERIOD_MS[key], end: resetAt };
+        : resetAt - period > outcome.fetchedAt
+          ? { start: outcome.fetchedAt - period, end: outcome.fetchedAt }
+          : { start: resetAt - period, end: resetAt };
     windows.push({
       key,
       range,

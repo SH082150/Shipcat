@@ -11,14 +11,14 @@
   padding-bottom: 20px;
 
   --monitor-fg: var(--harbor-text, #0b0b0b);
-  --monitor-muted: var(--harbor-text-secondary, #52514e);
-  --monitor-faint: var(--harbor-text-tertiary, #898781);
+  --monitor-muted: var(--harbor-text-secondary);
+  --monitor-faint: var(--harbor-text-tertiary);
   --monitor-line: color-mix(in srgb, var(--monitor-fg) 12%, transparent);
   --monitor-line-strong: color-mix(in srgb, var(--monitor-fg) 24%, transparent);
   --monitor-line-soft: color-mix(in srgb, var(--monitor-fg) 7%, transparent);
   --monitor-hover: color-mix(in srgb, var(--monitor-fg) 5%, transparent);
-  --monitor-blue: #2a78d6;
-  --monitor-blue-soft: color-mix(in srgb, var(--monitor-blue) 11%, transparent);
+  --monitor-blue: var(--harbor-accent);
+  --monitor-blue-soft: var(--harbor-accent-soft);
   --monitor-positive: #006c10;
   --monitor-danger: #b83a3a;
 }
@@ -55,6 +55,7 @@ html[data-theme="dark"] .page--monitor {
   display: flex;
   align-items: center;
   gap: 8px;
+  transform: translateY(10px);
 }
 
 /* ---- 按钮与搜索：与供应商/档案页同款方块 ---- */
@@ -65,7 +66,7 @@ html[data-theme="dark"] .page--monitor {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--harbor-surface-muted, #f3f3f0);
+  background: var(--harbor-surface-muted, #f6f6f6);
   color: var(--monitor-muted);
   transition: background-color 0.14s var(--harbor-ease), color 0.14s var(--harbor-ease);
 }
@@ -88,7 +89,7 @@ html[data-theme="dark"] .page--monitor {
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--harbor-surface-muted, #f3f3f0);
+  background: var(--harbor-surface-muted, #f6f6f6);
   transition: width 0.18s var(--harbor-ease), background-color 0.14s var(--harbor-ease),
     border-color 0.14s var(--harbor-ease), box-shadow 0.14s var(--harbor-ease);
 }
@@ -99,9 +100,9 @@ html[data-theme="dark"] .page--monitor {
 
 .page--monitor .monitor-search[data-open="true"] {
   width: 248px;
-  border-color: var(--harbor-focus, #2a78d6);
+  border-color: var(--harbor-focus, #2370cd);
   background: var(--harbor-surface, #fff);
-  box-shadow: 0 0 0 3px var(--harbor-focus-soft, rgba(42, 120, 214, 0.18));
+  box-shadow: 0 0 0 3px var(--harbor-focus-soft, rgba(35, 112, 205, 0.18));
 }
 
 .page--monitor .monitor-search-toggle {
@@ -258,12 +259,12 @@ html[data-theme="dark"] .page--monitor {
   margin: 6px 0 4px;
   overflow: hidden;
   color: var(--monitor-fg);
-  font-family: var(--harbor-font-display);
+  font-family: var(--harbor-font-sans);
   font-size: 26px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.1;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -311,7 +312,7 @@ html[data-theme="dark"] .page--monitor {
   flex: none;
   min-height: 32px;
   border-bottom: 1px solid var(--monitor-line-soft);
-  background: var(--harbor-surface-muted, #f3f3f0);
+  background: var(--harbor-surface-muted, #f6f6f6);
   color: var(--monitor-faint);
   font-size: 10.5px;
   font-weight: 500;
@@ -588,7 +589,7 @@ html[data-theme="dark"] .page--monitor {
   padding: 12px 14px;
   overflow: auto;
   border-radius: 8px;
-  background: var(--harbor-surface-muted, #f3f3f0);
+  background: var(--harbor-surface-muted, #f6f6f6);
   color: var(--monitor-muted);
   font-family: var(--harbor-font-mono);
   font-size: 10.5px;
@@ -620,8 +621,17 @@ html[data-theme="dark"] .page--monitor {
 
 /* ---- 额度查询 ---- */
 
-.page--monitor .monitor-section-title {
+.page--monitor .monitor-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
   margin: 0 0 12px;
+}
+
+.page--monitor .monitor-section-title {
+  margin: 0;
   color: var(--monitor-fg);
   font-size: 14px;
   font-weight: 600;
@@ -671,7 +681,7 @@ html[data-theme="dark"] .page--monitor {
   padding: 0 10px;
   border: 1px solid var(--monitor-line);
   border-radius: 8px;
-  background: var(--harbor-surface-muted, #f3f3f0);
+  background: var(--harbor-surface-muted, #f6f6f6);
   color: var(--monitor-fg);
   font: inherit;
   font-size: 11.5px;
@@ -706,7 +716,7 @@ html[data-theme="dark"] .page--monitor {
   gap: 10px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: var(--harbor-surface-muted, #f3f3f0);
+  background: var(--harbor-surface-muted, #f6f6f6);
 }
 
 .page--monitor .monitor-limit-balance-label {
@@ -721,16 +731,17 @@ html[data-theme="dark"] .page--monitor {
   font-weight: 500;
 }
 
+/* Desktop 风格：标题与重置、整条轨道、用量摘要与百分比三层布局。 */
 .page--monitor .limit-window {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 14px;
+  gap: 10px;
+  padding: 20px 0;
   border-top: 1px solid var(--monitor-line-soft);
 }
 
 .page--monitor .limit-window:first-child {
-  padding-top: 0;
+  padding-top: 4px;
   border-top: 0;
 }
 
@@ -742,206 +753,89 @@ html[data-theme="dark"] .page--monitor {
 }
 
 .page--monitor .limit-window-name {
-  color: var(--monitor-fg);
-  font-size: 12.5px;
-  font-weight: 550;
-}
-
-.page--monitor .limit-window-reset {
-  color: var(--monitor-faint);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.page--monitor .limit-window-values {
-  display: flex;
-  align-items: baseline;
-  gap: 22px;
-  flex-wrap: wrap;
-}
-
-.page--monitor .limit-window-value {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.page--monitor .limit-window-value small {
-  color: var(--monitor-faint);
-  font-size: 10.5px;
-}
-
-.page--monitor .limit-window-value strong {
-  color: var(--monitor-fg);
-  font-family: var(--harbor-font-display);
-  font-size: 19px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.page--monitor .limit-track {
-  position: relative;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--harbor-surface-muted, #f3f3f0);
-}
-
-.page--monitor .limit-track-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 999px;
-  background: var(--monitor-blue);
-}
-
-.page--monitor .limit-track-fill[data-warn="true"] {
-  background: #c98b1f;
-}
-
-.page--monitor .limit-track-fill[data-over="true"] {
-  background: var(--monitor-danger);
-}
-
-.page--monitor .limit-window-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  color: var(--monitor-faint);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.page--monitor .limit-window-note {
-  margin: 0;
-  color: var(--monitor-faint);
-  font-size: 11px;
-}
-
-/* ---- 额度窗口：参考订阅后台的粗进度条样式 ---- */
-
-.page--monitor .limit-window {
-  gap: 12px;
-  padding: 24px 0 20px;
-}
-
-.page--monitor .limit-window:first-child {
-  padding-top: 6px;
-}
-
-.page--monitor .limit-window-name {
   margin: 0;
   color: var(--monitor-fg);
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.page--monitor .limit-window-meta {
+.page--monitor .limit-window-reset {
+  flex-shrink: 0;
+  color: var(--monitor-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.page--monitor .limit-track {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--harbor-accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--monitor-fg) 5%, transparent);
+}
+
+.page--monitor .limit-track[data-empty="true"] {
+  background: color-mix(in srgb, var(--monitor-fg) 5%, transparent);
+}
+
+.page--monitor .limit-track-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--harbor-accent);
+  transition: transform 0.2s cubic-bezier(0.165, 0.84, 0.44, 1),
+    background-color 0.2s cubic-bezier(0.165, 0.84, 0.44, 1);
+}
+
+.page--monitor .limit-track-fill[data-warn="true"] {
+  background: #ae7303;
+}
+
+.page--monitor .limit-track-fill[data-over="true"] {
+  background: #c83839;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page--monitor .limit-track-fill {
+    transition: none;
+  }
+}
+
+.page--monitor .limit-window-usage {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  color: var(--monitor-muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.page--monitor .limit-window-summary {
-  color: var(--monitor-muted);
-}
-
-.page--monitor .limit-window-reset {
-  color: var(--monitor-faint);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.page--monitor .limit-track {
-  height: 26px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--monitor-fg) 14%, transparent);
-}
-
-.page--monitor .limit-track-fill {
-  border-radius: 7px;
-  background: var(--monitor-blue);
-}
-
-.page--monitor .limit-window-side {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 12px;
 }
 
 .page--monitor .limit-window-remaining {
+  flex-shrink: 0;
   color: var(--monitor-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  text-align: right;
   white-space: nowrap;
 }
 
-/* 进度条：胶囊形，两端全圆角，亮蓝填充。 */
-.page--monitor .limit-track {
-  height: 24px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--monitor-fg) 13%, transparent);
+.page--monitor .limit-window-summary {
+  min-width: 0;
+  color: var(--monitor-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
 }
 
-.page--monitor .limit-track-fill {
-  border-radius: 999px;
-  background: #0b84ff;
-}
-
-.page--monitor .limit-track-fill[data-warn="true"] {
-  background: #e0a12a;
-}
-
-.page--monitor .limit-track-fill[data-over="true"] {
-  background: #e5484d;
-}
-
-/* 进度条：细条 + 小圆角 + 亮蓝填充，填充右端一条白色分割线。 */
-.page--monitor .limit-track {
-  height: 10px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--monitor-fg) 16%, transparent);
-}
-
-.page--monitor .limit-track-fill {
-  position: relative;
-  border-radius: 5px;
-  background: #0b84ff;
-}
-
-.page--monitor .limit-track-fill::after {
-  position: absolute;
-  top: -3px;
-  right: 0;
-  bottom: -3px;
-  width: 2px;
-  border-radius: 999px;
-  background: #ffffff;
-  content: "";
-}
-
-/* 修正：填充保持绝对定位，白色分割线挂在填充右缘。 */
-.page--monitor .limit-track-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 5px;
-  background: #0b84ff;
-}
-
-/* 轨道与填充都是圆角矩形（四角同半径），不是胶囊。 */
-.page--monitor .limit-track {
-  height: 12px;
-  border-radius: 4px;
-}
-
-.page--monitor .limit-track-fill {
-  border-radius: 4px;
+.page--monitor .limit-window-provider {
+  color: var(--monitor-faint);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .page--monitor .monitor-limit-note {

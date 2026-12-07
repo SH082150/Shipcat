@@ -39,37 +39,53 @@
   --harbor-font-mono: "Shipcat Mono", "shipcat-mono", ui-monospace, SFMono-Regular,
     "SF Mono", Menlo, Monaco, Consolas, monospace;
 
-  /* 暖灰阶（避免冷灰）。 */
-  --harbor-bg: #f9f9f7;
-  --harbor-sidebar: #f6f6f4;
+  /* 官方 neutral gray 表面层级；不在界面中混入暖色偏色。 */
+  --harbor-bg: #f9f9f9;
+  --harbor-sidebar: #f6f6f6;
   --harbor-surface: #ffffff;
   --harbor-surface-raised: #ffffff;
-  --harbor-surface-muted: #f3f3f0;
+  --harbor-surface-muted: #f6f6f6;
   --harbor-hover: rgba(11, 11, 11, 0.05);
   --harbor-active: rgba(11, 11, 11, 0.1);
   --harbor-border: rgba(11, 11, 11, 0.1);
   --harbor-border-strong: rgba(11, 11, 11, 0.2);
   --harbor-line: rgba(11, 11, 11, 0.05);
   --harbor-text: #0b0b0b;
-  --harbor-text-secondary: #52514e;
-  --harbor-text-tertiary: #898781;
+  --harbor-text-secondary: #515151;
+  --harbor-text-tertiary: #898989;
+
+  /* 共享字级、间距与控件尺度。 */
+  --harbor-font-size-body: 13px;
+  --harbor-font-size-footnote: 12px;
+  --harbor-font-size-caption: 10.5px;
+  --harbor-space-1: 4px;
+  --harbor-space-2: 8px;
+  --harbor-space-3: 12px;
+  --harbor-space-4: 16px;
+  --harbor-space-5: 24px;
+  --harbor-space-6: 40px;
+  --harbor-control-height: 32px;
+  --harbor-control-height-sm: 28px;
 
   /* 反色主按钮：浅色黑底白字，深色由下方 token 翻转。 */
   --harbor-inverse: #0b0b0b;
   --harbor-inverse-text: #ffffff;
-  --harbor-inverse-hover: #2c2c2a;
+  --harbor-inverse-hover: #2c2c2c;
 
-  /* 蓝色只用于开关、焦点等状态控件（accent blue-450）。 */
-  --harbor-switch-on: #2a78d6;
+  /* 与官方 Meter / accent 令牌一致。 */
+  --harbor-accent: #2370cd;
+  --harbor-accent-track: #257de0;
+  --harbor-accent-soft: color-mix(in srgb, var(--harbor-accent-track) 12%, transparent);
+  --harbor-switch-on: var(--harbor-accent);
   --harbor-switch-off: rgba(11, 11, 11, 0.2);
-  --harbor-focus: #2a78d6;
-  --harbor-focus-soft: rgba(42, 120, 214, 0.18);
+  --harbor-focus: var(--harbor-accent);
+  --harbor-focus-soft: rgba(35, 112, 205, 0.18);
 
   /* 品牌橙（Clay）只作为品牌 token 保留，不参与按钮、开关或选中态。 */
   --harbor-brand: #d97757;
   --harbor-brand-soft: #f6e8e1;
 
-  --harbor-avatar: #edece8;
+  --harbor-avatar: #efefef;
   --harbor-positive: #006c10;
   --harbor-warning: #794c02;
 
@@ -85,39 +101,40 @@
   --harbor-radius-sm: 6px;
   --harbor-radius: 10px;
   --harbor-radius-lg: 14px;
-  --harbor-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --harbor-duration: 0.2s;
+  --harbor-ease: cubic-bezier(0.165, 0.84, 0.44, 1);
 }
 
 html[data-theme="dark"] {
   color-scheme: dark;
 
   --harbor-bg: #151515;
-  --harbor-sidebar: #1a1a19;
-  --harbor-surface: #1a1a19;
-  --harbor-surface-raised: #20201f;
-  --harbor-surface-muted: #1e1e1d;
+  --harbor-sidebar: #1a1a1a;
+  --harbor-surface: #1a1a1a;
+  --harbor-surface-raised: #202020;
+  --harbor-surface-muted: #202020;
   --harbor-hover: rgba(255, 255, 255, 0.075);
   --harbor-active: rgba(255, 255, 255, 0.15);
   --harbor-border: rgba(255, 255, 255, 0.1);
   --harbor-border-strong: rgba(255, 255, 255, 0.2);
   --harbor-line: rgba(255, 255, 255, 0.05);
-  --harbor-text: #f0efec;
-  --harbor-text-secondary: #c3c2b7;
-  --harbor-text-tertiary: #898781;
+  --harbor-text: #f0f0f0;
+  --harbor-text-secondary: #c3c3c3;
+  --harbor-text-tertiary: #898989;
 
   --harbor-inverse: #ffffff;
   --harbor-inverse-text: #0b0b0b;
-  --harbor-inverse-hover: #e1e0d9;
+  --harbor-inverse-hover: #e1e1e1;
 
-  --harbor-switch-on: #2a78d6;
+  --harbor-switch-on: var(--harbor-accent);
   --harbor-switch-off: rgba(255, 255, 255, 0.2);
-  --harbor-focus: #2a78d6;
-  --harbor-focus-soft: rgba(42, 120, 214, 0.22);
+  --harbor-focus: var(--harbor-accent);
+  --harbor-focus-soft: rgba(35, 112, 205, 0.22);
 
   --harbor-brand: #d97757;
   --harbor-brand-soft: #33241e;
 
-  --harbor-avatar: #2c2c2a;
+  --harbor-avatar: #2c2c2c;
   --harbor-positive: #53c556;
   --harbor-warning: #e49c06;
 
@@ -133,28 +150,28 @@ html[data-theme="dark"] {
     color-scheme: dark;
 
     --harbor-bg: #151515;
-    --harbor-sidebar: #1a1a19;
-    --harbor-surface: #1a1a19;
-    --harbor-surface-raised: #20201f;
-    --harbor-surface-muted: #1e1e1d;
+    --harbor-sidebar: #1a1a1a;
+    --harbor-surface: #1a1a1a;
+    --harbor-surface-raised: #202020;
+    --harbor-surface-muted: #202020;
     --harbor-hover: rgba(255, 255, 255, 0.075);
     --harbor-active: rgba(255, 255, 255, 0.15);
     --harbor-border: rgba(255, 255, 255, 0.1);
     --harbor-border-strong: rgba(255, 255, 255, 0.2);
     --harbor-line: rgba(255, 255, 255, 0.05);
-    --harbor-text: #f0efec;
-    --harbor-text-secondary: #c3c2b7;
-    --harbor-text-tertiary: #898781;
+    --harbor-text: #f0f0f0;
+    --harbor-text-secondary: #c3c3c3;
+    --harbor-text-tertiary: #898989;
     --harbor-inverse: #ffffff;
     --harbor-inverse-text: #0b0b0b;
-    --harbor-inverse-hover: #e1e0d9;
-    --harbor-switch-on: #2a78d6;
+    --harbor-inverse-hover: #e1e1e1;
+    --harbor-switch-on: var(--harbor-accent);
     --harbor-switch-off: rgba(255, 255, 255, 0.2);
-    --harbor-focus: #2a78d6;
-    --harbor-focus-soft: rgba(42, 120, 214, 0.22);
+    --harbor-focus: var(--harbor-accent);
+    --harbor-focus-soft: rgba(35, 112, 205, 0.22);
     --harbor-brand: #d97757;
     --harbor-brand-soft: #33241e;
-    --harbor-avatar: #2c2c2a;
+    --harbor-avatar: #2c2c2c;
   }
 }
 
@@ -179,7 +196,7 @@ body {
 
 body {
   font-family: var(--harbor-font-sans);
-  font-size: 12.5px;
+  font-size: var(--harbor-font-size-body);
   line-height: 1.5;
   color: var(--harbor-text);
   font-feature-settings: "dlig" 0, "ss01" 1, "ss02" 1;
@@ -229,7 +246,7 @@ textarea {
 :focus-visible {
   outline: 1px solid var(--harbor-focus);
   outline-offset: 1px;
-  box-shadow: 0 0 6px 1px rgba(42, 120, 214, 0.35);
+  box-shadow: 0 0 6px 1px rgba(35, 112, 205, 0.35);
 }
 
 #app,
@@ -473,7 +490,7 @@ html[data-theme="dark"] .app-shell[data-sidebar="preview"] .sidebar {
   padding: 0 10px;
   border-radius: var(--harbor-radius-sm);
   color: var(--harbor-text-secondary);
-  font-size: 12.5px;
+  font-size: var(--harbor-font-size-body);
   font-weight: 450;
   text-align: left;
   transition: background-color 0.14s var(--harbor-ease), color 0.14s var(--harbor-ease);
@@ -731,7 +748,7 @@ html[data-theme="dark"] .app-shell[data-sidebar="preview"] .sidebar {
   max-width: 58ch;
   margin: 0;
   color: var(--harbor-text-secondary);
-  font-size: 12.5px;
+  font-size: var(--harbor-font-size-body);
   line-height: 1.55;
 }
 
@@ -961,7 +978,7 @@ html[data-theme="dark"] .lang-overlay {
 }
 
 .lang-option.is-selected {
-  background: rgba(42, 120, 214, 0.11);
+  background: rgba(35, 112, 205, 0.11);
 }
 
 html[data-theme="dark"] .lang-option.is-selected {
@@ -1079,7 +1096,7 @@ html[data-theme="dark"] .lang-option.is-selected {
 .harbor-notice-title {
   margin: 0;
   color: var(--harbor-text);
-  font-size: 12.5px;
+  font-size: var(--harbor-font-size-body);
   font-weight: 550;
   line-height: 1.45;
 }

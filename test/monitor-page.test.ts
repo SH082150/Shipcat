@@ -4,6 +4,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { createTranslator } from "../ui/renderer/components/i18n.ts";
@@ -37,6 +38,9 @@ test("Monitor 页：分栏、搜索、分页、弹窗与空态占位都在", () 
   }
   assert.match(html, /data-monitor-search/);
   assert.match(html, /data-monitor-query/);
+  const eventsHead = html.match(/<div class="monitor-section-head">([\s\S]*?)<\/nav>/)?.[1] ?? "";
+  assert.match(eventsHead, /<h2 class="monitor-section-title">Records<\/h2>/);
+  assert.match(eventsHead, /class="harbor-segmented monitor-tabs"/);
   assert.match(html, /data-monitor-action="prev"/);
   assert.match(html, /data-monitor-action="next"/);
   assert.match(html, /data-monitor-dialog/);
@@ -48,4 +52,26 @@ test("Monitor 页：官方字段不拼进未转义文本", () => {
   const html = renderMonitorPage(context("zh"));
   assert.equal(html.includes("<script"), false);
   assert.equal(html.includes("innerHTML"), false);
+});
+
+test("额度窗口：Desktop 风格三层布局，轨道样式唯一", () => {
+  const view = readFileSync(new URL("../ui/renderer/pages/monitor-view.ts", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../ui/renderer/pages/monitor.css", import.meta.url), "utf8");
+  const head = view.indexOf("row.append(head)");
+  const track = view.indexOf("row.append(track)", head);
+  const usage = view.indexOf("row.append(usage)", track);
+  assert.ok(head >= 0 && track > head && usage > track);
+  assert.ok(view.indexOf('"limit-window-reset"') < view.indexOf("row.append(head)"));
+  assert.equal(view.includes("limit-window-identity"), false);
+  assert.match(view, /"limit-window-provider",\s*t\.t\("monitor\.limit\.providerNote"/);
+  assert.match(css, /\.limit-window-head \{[\s\S]*?justify-content: space-between;/);
+  assert.match(css, /\.limit-window-usage \{[\s\S]*?justify-content: space-between;/);
+  assert.equal(css.includes("@container (min-width: 36rem)"), false);
+  assert.equal((css.match(/\.page--monitor \.limit-track \{/g) ?? []).length, 1);
+  assert.match(css, /\.limit-track \{[\s\S]*?height: 8px;[\s\S]*?border-radius: 999px;/);
+  assert.match(css, /background: var\(--harbor-accent\);/);
+  assert.match(css, /background: var\(--harbor-accent-soft\);/);
+  assert.match(view, /max\(\$\{clamped\.toFixed\(1\)\}%, 8px\)/);
+  assert.equal(view.includes("fill.style.width"), false);
+  assert.equal(css.includes(".limit-track-fill::after"), false);
 });

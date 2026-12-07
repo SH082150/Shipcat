@@ -24,3 +24,18 @@ export type {
 export { sumQuotaRange } from "./windows.ts";
 export type { QuotaRange } from "./windows.ts";
 export * as script from "./script/index.ts";
+export { remainingPercentOf } from "./remaining.ts";
+export {
+  equivalentDesktopTokenCounter,
+  computeTokenLimit,
+  TOKEN_LIMIT_KEYS,
+  TOKEN_LIMIT_MAX_TOKENS,
+  windowUsedPercent,
+} from "./tokenlimit.ts";
+export type { ComputeTokenLimitInput, DesktopTokenCounter, TokenLimitSettings } from "./tokenlimit.ts";
+export {
+  renderStatusLine,
+  STATUS_LINE_COMMAND,
+  STATUS_LINE_MAX_CHARS,
+  writeStatusLineFile,
+} from "./statusline.ts";

@@ -42,6 +42,7 @@ import {
   saveUsageConfig,
 } from "./services/usage.ts";
 import { GatewayService } from "./services/gateway.ts";
+import type { LimitService } from "./services/limit.ts";
 import type { UsageService } from "../../core/usage/service.ts";
 import type { MonitorService } from "../../core/monitor/service.ts";
 import { readRecentMonitorRecords } from "../../core/monitor/query.ts";
@@ -61,7 +62,6 @@ import type {
   MonitorRecordDto,
 } from "../shared/ipc.ts";
 import * as core from "../../core/index.ts";
-import type { QuotaQueryOutcome } from "../../core/quota/script/types.ts";
 
 const MONITOR_BUFFER_LIMIT = 500;
 /** 主进程查询缓存最多读取的历史条数；分页在缓存上完成，不再整包发给渲染层。 */
@@ -224,6 +224,7 @@ function toLimitViewDto(view: core.quota.LimitView): LimitViewDto {
       key: window.key as LimitWindowKeyDto,
       range: window.range,
       remote: toRemoteDto(window.remote),
+      remainingPercent: core.quota.remainingPercentOf(window.remote),
       local: window.local,
     })),
     ...(view.balance === undefined ? {} : { balance: view.balance }),
@@ -250,6 +251,9 @@ function parseLimitProfileInput(value: unknown): core.limitProfiles.CreateLimitP
     script: requireString(raw.script, "脚本"),
     ...(typeof raw.timeoutMs === "number" ? { timeoutMs: raw.timeoutMs } : {}),
     ...(typeof raw.enabled === "boolean" ? { enabled: raw.enabled } : {}),
+    ...(typeof raw.queryIntervalMinutes === "number"
+      ? { queryIntervalMinutes: raw.queryIntervalMinutes }
+      : {}),
   };
 }
 
@@ -263,6 +267,9 @@ function parseLimitProfilePatch(value: unknown): core.limitProfiles.UpdateLimitP
     ...(typeof raw.script === "string" ? { script: raw.script } : {}),
     ...(typeof raw.timeoutMs === "number" ? { timeoutMs: raw.timeoutMs } : {}),
     ...(typeof raw.enabled === "boolean" ? { enabled: raw.enabled } : {}),
+    ...(typeof raw.queryIntervalMinutes === "number"
+      ? { queryIntervalMinutes: raw.queryIntervalMinutes }
+      : {}),
   };
 }
 
@@ -300,6 +307,7 @@ export function registerCoreIpc(
   gateway: GatewayService,
   usageService: UsageService | null,
   monitorService: MonitorService | null = null,
+  limitService?: LimitService,
 ): void {
   const monitorBuffer: MonitorRecordEvent[] = [];
   /** 全量记录缓存；新事件到达或重建后置空，下次查询重新读盘。 */
@@ -410,15 +418,8 @@ export function registerCoreIpc(
         }),
   );
 
-  const limitViewCache = new Map<string, { at: number; outcome: QuotaQueryOutcome }>();
-  const limitViewInflight = new Map<string, Promise<QuotaQueryOutcome>>();
-  const LIMIT_VIEW_TTL_MS = 5 * 60_000;
-  /** 配置/供应商变更后自增，使在途查询的结果不再写回缓存。 */
-  let limitViewEpoch = 0;
-  const invalidateLimitViews = (): void => {
-    limitViewEpoch += 1;
-    limitViewCache.clear();
-  };
+  /** 配置/供应商变更后，旧在途结果不再写回共享服务。 */
+  const invalidateLimitViews = (): void => limitService?.invalidate();
 
   const summarizeLimitProfile = (entry: { id: string; name: string }): LimitProfileSummaryDto => {
     try {
@@ -440,6 +441,7 @@ export function registerCoreIpc(
       enabled: found.profile.enabled,
       script: found.profile.script,
       timeoutMs: found.profile.timeoutMs,
+      queryIntervalMinutes: found.profile.queryIntervalMinutes,
     };
   };
 
@@ -458,6 +460,7 @@ export function registerCoreIpc(
     run(() => {
       const parsed = parseLimitProfileInput(input);
       const entry = core.limitProfiles.create(parsed);
+      limitService?.invalidate(entry.id);
       return summarizeLimitProfile(entry);
     }),
   );
@@ -478,7 +481,7 @@ export function registerCoreIpc(
         throw new ServiceError("INVALID", "额度配置 id 不合法。");
       }
       core.limitProfiles.remove(id);
-      invalidateLimitViews();
+      limitService?.remove(id);
     }),
   );
   ipcMain.handle(CHANNELS.limitProfiles.test, (_event, input: unknown) =>
@@ -518,39 +521,12 @@ export function registerCoreIpc(
   );
   ipcMain.handle(CHANNELS.limit.view, (_event, input: unknown) =>
     run(async (): Promise<LimitViewDto> => {
+      if (limitService === undefined) {
+        throw new ServiceError("UNAVAILABLE", "额度查询服务尚未就绪。");
+      }
       const parsed = parseLimitViewQuery(input);
       const found = core.limitProfiles.getById(parsed.profileId);
-      const cached = limitViewCache.get(parsed.profileId);
-      let outcome: QuotaQueryOutcome;
-      if (!parsed.force && cached !== undefined && Date.now() - cached.at < LIMIT_VIEW_TTL_MS) {
-        outcome = cached.outcome;
-      } else {
-        const epoch = limitViewEpoch;
-        let pending = parsed.force ? undefined : limitViewInflight.get(parsed.profileId);
-        if (pending === undefined) {
-          pending = core.quota.script
-            .queryProfileQuota({
-              id: found.entry.id,
-              providerId: found.profile.providerId,
-              script: found.profile.script,
-              timeoutMs: found.profile.timeoutMs,
-              enabled: found.profile.enabled,
-            })
-            .then((result) => {
-              if (epoch === limitViewEpoch) {
-                limitViewCache.set(parsed.profileId, { at: Date.now(), outcome: result });
-              }
-              return result;
-            })
-            .finally(() => {
-              if (limitViewInflight.get(parsed.profileId) === pending) {
-                limitViewInflight.delete(parsed.profileId);
-              }
-            });
-          limitViewInflight.set(parsed.profileId, pending);
-        }
-        outcome = await pending;
-      }
+      const outcome = await limitService.get(parsed.profileId, parsed.force);
       const records = monitorRecords();
       return toLimitViewDto(
         core.quota.buildLimitView({
@@ -569,6 +545,7 @@ export function registerCoreIpc(
     providerNamesCache = null;
     monitorCache = null;
     invalidateLimitViews();
+    gateway.reloadProviders();
   };
 
   ipcMain.handle(CHANNELS.providers.create, (_event, input: ProviderInput) =>
@@ -593,7 +570,7 @@ export function registerCoreIpc(
       const limitProfile = core.limitProfiles.getByProvider(providerId);
       if (limitProfile !== null) {
         core.limitProfiles.remove(limitProfile.entry.id);
-        limitViewCache.delete(limitProfile.entry.id);
+        limitService?.remove(limitProfile.entry.id);
       }
       return result;
     }),
@@ -657,7 +634,7 @@ export function registerCoreIpc(
           "来源配置无效：请检查路径是否为绝对路径，且来源标识不重复。",
         );
       }
-      const next: Settings = { version: 1, usage: { sources } };
+      const next: Settings = { ...loadSettings(), usage: { sources } };
       const saved = saveSettings(next);
       if (usageService !== null) await usageService.reloadSource();
       if (monitorService !== null) {

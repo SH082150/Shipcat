@@ -4,7 +4,17 @@ import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
 import type { Tray } from "electron";
 import { registerCoreIpc } from "./ipc.ts";
+import * as core from "../../core/index.ts";
 import { GatewayService } from "./services/gateway.ts";
+import { LimitService } from "./services/limit.ts";
+import { TokenLimitService } from "./services/tokenlimit.ts";
+import { run, ServiceError } from "./services/errors.ts";
+import {
+  loadSettings,
+  normalizeSettings,
+  saveSettings,
+} from "../../core/settings/index.ts";
+import { CHANNELS } from "../shared/ipc.ts";
 import { loadPreferences, savePreferences } from "./services/preferences.ts";
 import { createTray } from "./services/tray.ts";
 import { createUsageService } from "./services/usage.ts";
@@ -52,6 +62,8 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let usageService: UsageService | null = null;
 let monitorService: MonitorService | null = null;
+let limitService: LimitService | null = null;
+let tokenLimitService: TokenLimitService | null = null;
 let backgroundMode = false;
 let hideDockMode = false;
 let isQuitting = false;
@@ -171,6 +183,18 @@ function createWindow(): void {
   });
 }
 
+ipcMain.handle(CHANNELS.tokenLimit.get, () => run(() => loadSettings().tokenLimit));
+
+ipcMain.handle(CHANNELS.tokenLimit.save, (_event, input: unknown) =>
+  run(() => {
+    const current = loadSettings();
+    const tokenLimit = normalizeSettings({ ...current, tokenLimit: input }).tokenLimit;
+    const saved = saveSettings({ ...current, tokenLimit }).tokenLimit;
+    void tokenLimitService?.sync();
+    return saved;
+  }),
+);
+
 ipcMain.handle(THEME_CHANNELS.get, () => nativeTheme.themeSource);
 ipcMain.handle(THEME_CHANNELS.set, (_event, mode: unknown) => {
   if (typeof mode !== "string" || !THEME_SOURCES.has(mode)) {
@@ -282,6 +306,14 @@ app.whenReady().then(async () => {
   backgroundMode = preferences.backgroundOnClose;
   hideDockMode = preferences.hideDock;
 
+  // 一次性迁移：给高级档案的透传块补 modelDiscoveryEnabled（模型描述下发的前提）。
+  try {
+    const patched = core.profiles.ensureAdvancedDiscoveryDefault();
+    if (patched > 0) console.log(`已为 ${patched} 个高级档案补开模型发现（modelDiscoveryEnabled）`);
+  } catch (error) {
+    console.error("模型发现迁移失败:", error);
+  }
+
   // 用量服务：自建文件库（Layer 1 / Layer 2），启动时先跑一轮并开启常驻时钟。
   // 即使初始化失败，也要注册其余 IPC，避免设置/供应商页一起不可用。
   try {
@@ -296,7 +328,27 @@ app.whenReady().then(async () => {
     console.error("Failed to create monitor service:", error);
     monitorService = null;
   }
-  registerCoreIpc(gateway, usageService, monitorService);
+  limitService = new LimitService({
+    onFresh: () => {
+      void tokenLimitService?.sync();
+    },
+    onChanged: (profileId) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.send(CHANNELS.limit.changed, profileId);
+        }
+      }
+    },
+  });
+  // 自适应用量提醒：网关启动时检查一次，每次额度刷新后再同步。
+  tokenLimitService = new TokenLimitService({
+    getOutcome: (id) => limitService!.get(id),
+  });
+  gateway.onStatus((status) => {
+    if (status.running) void tokenLimitService?.sync();
+  });
+  registerCoreIpc(gateway, usageService, monitorService, limitService);
+  limitService.start();
   if (monitorService !== null) {
     const service = monitorService;
     void service.start().catch((error) => {
@@ -334,6 +386,8 @@ app.on("before-quit", () => {
   usageService = null;
   monitorService?.dispose();
   monitorService = null;
+  limitService?.dispose();
+  limitService = null;
 });
 
 app.on("window-all-closed", () => {
