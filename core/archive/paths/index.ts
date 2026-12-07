@@ -25,10 +25,6 @@ export interface HarborPaths {
   readonly limitProfilesDir: string;
   /** limitprofiles/_meta.json 全路径。 */
   readonly limitProfilesMeta: string;
-  /** 系统通知的运行状态目录（不含密钥）。 */
-  readonly notificationsDir: string;
-  /** 额度通知去重状态。 */
-  readonly quotaNotificationState: string;
   /** Desktop 状态栏程序读取的文案文件（第一行即状态行）。 */
   readonly statusLineFile: string;
 }
@@ -47,7 +43,6 @@ export function harborPaths(home: string = resolveHome(), opts?: PlatformOptions
   const providersDir = join(harborHome, "providers");
   const profilesDir = join(harborHome, "profiles");
   const limitProfilesDir = join(harborHome, "limitprofiles");
-  const notificationsDir = join(harborHome, "notifications");
   return {
     harborHome,
     providersDir,
@@ -56,8 +51,6 @@ export function harborPaths(home: string = resolveHome(), opts?: PlatformOptions
     profilesMeta: join(profilesDir, "_meta.json"),
     limitProfilesDir,
     limitProfilesMeta: join(limitProfilesDir, "_meta.json"),
-    notificationsDir,
-    quotaNotificationState: join(notificationsDir, "quota-state.json"),
     statusLineFile: join(harborHome, "status-line.txt"),
   };
 }

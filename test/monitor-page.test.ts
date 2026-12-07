@@ -54,15 +54,19 @@ test("Monitor 页：官方字段不拼进未转义文本", () => {
   assert.equal(html.includes("innerHTML"), false);
 });
 
-test("额度窗口：细轨道宽屏同排、窄屏换行，旧覆盖样式已清理", () => {
+test("额度窗口：Desktop 风格三层布局，轨道样式唯一", () => {
   const view = readFileSync(new URL("../ui/renderer/pages/monitor-view.ts", import.meta.url), "utf8");
   const css = readFileSync(new URL("../ui/renderer/pages/monitor.css", import.meta.url), "utf8");
-  const identity = view.indexOf('el("div", "limit-window-identity")');
-  const track = view.indexOf('el("div", "limit-track")', identity);
-  const remaining = view.indexOf('el(\n        "span",\n        "limit-window-remaining"', track);
-  assert.ok(identity >= 0 && track > identity && remaining > track);
-  assert.match(css, /grid-template-areas:\s*"identity \. track remaining"/);
-  assert.match(css, /@container \(min-width: 36rem\)/);
+  const head = view.indexOf("row.append(head)");
+  const track = view.indexOf("row.append(track)", head);
+  const usage = view.indexOf("row.append(usage)", track);
+  assert.ok(head >= 0 && track > head && usage > track);
+  assert.ok(view.indexOf('"limit-window-reset"') < view.indexOf("row.append(head)"));
+  assert.equal(view.includes("limit-window-identity"), false);
+  assert.match(view, /"limit-window-provider",\s*t\.t\("monitor\.limit\.providerNote"/);
+  assert.match(css, /\.limit-window-head \{[\s\S]*?justify-content: space-between;/);
+  assert.match(css, /\.limit-window-usage \{[\s\S]*?justify-content: space-between;/);
+  assert.equal(css.includes("@container (min-width: 36rem)"), false);
   assert.equal((css.match(/\.page--monitor \.limit-track \{/g) ?? []).length, 1);
   assert.match(css, /\.limit-track \{[\s\S]*?height: 8px;[\s\S]*?border-radius: 999px;/);
   assert.match(css, /background: var\(--harbor-accent\);/);

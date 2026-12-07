@@ -79,7 +79,7 @@ function settingsFor(root: string | null): Settings {
       sources: [{ id: "claude-desktop", kind: "claude-desktop", root, enabled: true }],
     },
     statusLine: { enabled: false },
-    tokenLimit: { enabled: false, warningPercent: 75 },
+    tokenLimit: { enabled: false, warningPercent: 75, window: "5h" },
   };
 }
 
@@ -278,7 +278,7 @@ test("用量入库：两个来源指向同一文件只产生一条事件、两�
         ],
       },
       statusLine: { enabled: false },
-      tokenLimit: { enabled: false, warningPercent: 75 },
+      tokenLimit: { enabled: false, warningPercent: 75, window: "5h" },
     };
     const service = createService(fx.home, settings);
     const summary = await service.syncNow();
@@ -433,22 +433,30 @@ test("settings：缺失时写默认，损坏时备份并重建，相对 root 归
 
 test("设置：tokenLimit 归一化（开关默认关、预警百分比 25–100 收窄）", async () => {
   const { normalizeSettings } = await import("../core/settings/index.ts");
-  assert.deepEqual(normalizeSettings({}).tokenLimit, { enabled: false, warningPercent: 75 });
+  assert.deepEqual(normalizeSettings({}).tokenLimit, { enabled: false, warningPercent: 75, window: "5h" });
   assert.deepEqual(normalizeSettings({ tokenLimit: { enabled: true } }).tokenLimit, {
     enabled: true,
     warningPercent: 75,
+    window: "5h",
   });
   assert.deepEqual(normalizeSettings({ tokenLimit: { enabled: true, warningPercent: 30 } }).tokenLimit, {
     enabled: true,
     warningPercent: 30,
+    window: "5h",
   });
   // 官方 1–100，我们收窄到 25–100：越界回默认
   assert.deepEqual(normalizeSettings({ tokenLimit: { enabled: false, warningPercent: 10 } }).tokenLimit, {
     enabled: false,
     warningPercent: 75,
+    window: "5h",
   });
   assert.deepEqual(normalizeSettings({ tokenLimit: { enabled: false, warningPercent: 101 } }).tokenLimit, {
     enabled: false,
     warningPercent: 75,
+    window: "5h",
   });
+  // 窗口只接受 5h / 7d / 30d，其余回落默认
+  assert.equal(normalizeSettings({ tokenLimit: { window: "7d" } }).tokenLimit.window, "7d");
+  assert.equal(normalizeSettings({ tokenLimit: { window: "30d" } }).tokenLimit.window, "30d");
+  assert.equal(normalizeSettings({ tokenLimit: { window: "1d" } }).tokenLimit.window, "5h");
 });

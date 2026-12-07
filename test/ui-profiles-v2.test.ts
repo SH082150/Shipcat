@@ -392,6 +392,19 @@ test("profiles v2 详情：模型项可展开并包含按模式显示的字段",
   assert.match(readOnlyHtml, /只读/);
 });
 
+test("档案草稿：重新加载详情时保留模型描述", () => {
+  const app = read("ui/renderer/app.ts");
+  const start = app.indexOf("function profileModelDraft");
+  const end = app.indexOf("function profileDraft", start);
+  assert.ok(start >= 0 && end > start);
+  const draft = app.slice(start, end);
+  assert.match(
+    draft,
+    /model\.descriptionOverride === undefined[\s\S]*?descriptionOverride: model\.descriptionOverride/,
+    "保存后重新映射档案草稿时不能丢掉 descriptionOverride",
+  );
+});
+
 test("profiles v2 详情：readOnly 的所有控件 disabled，保存不可用", () => {
   const readOnly = profileByMode("readOnly");
   const html = renderDetail(context("zh"), readOnly.id);

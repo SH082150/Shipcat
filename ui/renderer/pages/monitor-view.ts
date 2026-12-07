@@ -273,6 +273,12 @@ function limitWindowTitle(key: LimitWindowDto["key"]): string {
   return t.t(`monitor.limit.windowTitle.${key}` as never);
 }
 
+function limitWindowHours(key: LimitWindowDto["key"]): number {
+  if (key === "5h") return 5;
+  if (key === "7d") return 24 * 7;
+  return 24 * 30;
+}
+
 function formatReading(value: number, unit: string, currency?: string): string {
   if (unit === "percent") return `${value.toFixed(1)}%`;
   if (unit === "currency") return `${compactTokens(value)} ${currency ?? ""}`.trim();
@@ -365,11 +371,11 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
   const row = el("article", "limit-window");
   row.dataset.key = window.key;
 
+  // 与 Desktop Usage 一致：标题/重置、整条轨道、用量摘要/百分比三层布局。
   const head = el("div", "limit-window-head");
-  const identity = el("div", "limit-window-identity");
-  identity.append(el("h3", "limit-window-name", limitWindowTitle(window.key)));
+  head.append(el("h3", "limit-window-name", limitWindowTitle(window.key)));
   if (window.remote.resetAt !== undefined && state !== null) {
-    identity.append(
+    head.append(
       el(
         "span",
         "limit-window-reset",
@@ -377,7 +383,7 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
       ),
     );
   }
-  head.append(identity);
+  row.append(head);
 
   // 进度条按脚本返回的 used / limit 计算，剩余比例使用核心层归一化结果。
   if (window.remote.used !== undefined && window.remote.limit !== undefined && window.remote.limit > 0) {
@@ -398,22 +404,10 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
       else if (percent >= 80) fill.dataset.warn = "true";
       track.append(fill);
     }
-    head.append(track);
+    row.append(track);
   }
 
-  if (window.remainingPercent !== null) {
-    // 与 Desktop 口径对齐：显示已用百分比（100 − 剩余）。
-    const usedPercent = Math.max(0, 100 - window.remainingPercent);
-    head.append(
-      el(
-        "span",
-        "limit-window-remaining",
-        t.t("monitor.limit.usedPct", { percent: usedPercent.toFixed(1) }),
-      ),
-    );
-  }
-  row.append(head);
-
+  const usage = el("div", "limit-window-usage");
   const summary = el("span", "limit-window-summary");
   if (window.local === null) {
     summary.textContent = t.t("monitor.limit.noReset");
@@ -426,7 +420,27 @@ function limitWindowRow(window: LimitWindowDto): HTMLElement {
       window.local.totalTokens,
     )} · ${t.t("monitor.limit.cacheHit")} ${hit}`;
   }
-  row.append(summary);
+  usage.append(summary);
+
+  if (window.remainingPercent !== null) {
+    // 与 Desktop 口径对齐：显示已用百分比（100 − 剩余）。
+    const usedPercent = Math.max(0, 100 - window.remainingPercent);
+    usage.append(
+      el(
+        "span",
+        "limit-window-remaining",
+        t.t("monitor.limit.usedPct", { percent: usedPercent.toFixed(1) }),
+      ),
+    );
+  }
+  row.append(usage);
+  row.append(
+    el(
+      "span",
+      "limit-window-provider",
+      t.t("monitor.limit.providerNote", { hours: limitWindowHours(window.key) }),
+    ),
+  );
   return row;
 }
 

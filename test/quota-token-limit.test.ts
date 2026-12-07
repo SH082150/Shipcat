@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  alignDesktopTokenCounter,
   computeTokenLimit,
-  fiveHourUsedPercent,
-  TOKEN_LIMIT_IDLE_MAX_TOKENS,
+  equivalentDesktopTokenCounter,
+  windowUsedPercent,
+  TOKEN_LIMIT_MAX_TOKENS,
 } from "../core/quota/tokenlimit.ts";
 
 const NOW = 1_800_000_000_000;
@@ -35,127 +35,125 @@ function outcome(
   } as unknown as Parameters<typeof computeTokenLimit>[0]["outcome"];
 }
 
-const usage = (used: number) => ({ used, windowStartMs: NOW - HOUR });
-
-test("等效额度：按 Desktop 计数器 / 5h 已用比例反推", () => {
+test("等效额度：固定上限，达到预警线时按 5h 百分比写计数", () => {
   const resetAt = NOW + 2_360_000;
   const result = computeTokenLimit({
-    outcome: outcome({
-      "5h": { remaining: 20, resetAt }, // 已用 80
-      "7d": { remaining: 53, resetAt: NOW + 3 * 24 * HOUR },
-    }),
-    desktopUsage: usage(2_808_189),
+    outcome: outcome({ "5h": { remaining: 20, resetAt } }),
     warningPercent: 75,
   });
 
   assert.ok(result);
+  assert.equal(result.maxTokens, TOKEN_LIMIT_MAX_TOKENS);
+  assert.equal(result.usedTokens, TOKEN_LIMIT_MAX_TOKENS * 0.8);
   assert.equal(result.windowHours, 5);
   assert.equal(result.warningPercent, 75);
-  // 窗口起点 = 供应商 resetAt − 5h（写进 Desktop 计数器文件做精确对齐）
   assert.equal(result.windowStartMs, resetAt - 5 * HOUR);
-  // cap = 2,808,189 / 0.8 — Desktop 显示与供应商口径一致
-  assert.equal(result.maxTokens, Math.ceil(2_808_189 / 0.8));
 });
 
-test("等效额度：只看 5h 窗口，7d 更紧也不参与", () => {
-  const resetAt = NOW + HOUR;
+test("等效额度：默认只取 5h，7d 更紧也不参与", () => {
   const result = computeTokenLimit({
     outcome: outcome({
-      "5h": { remaining: 60, resetAt }, // 已用 40
-      "7d": { remaining: 10, resetAt: NOW + 3 * 24 * HOUR }, // 已用 90，忽略
+      "5h": { remaining: 60, resetAt: NOW + HOUR },
+      "7d": { remaining: 10, resetAt: NOW + 3 * 24 * HOUR },
     }),
-    desktopUsage: usage(1_000_000),
     warningPercent: 25,
   });
   assert.ok(result);
+  assert.equal(result.usedTokens, TOKEN_LIMIT_MAX_TOKENS * 0.4);
   assert.equal(result.windowHours, 5);
-  assert.equal(result.windowStartMs, resetAt - 5 * HOUR);
-  assert.equal(result.maxTokens, Math.ceil(1_000_000 / 0.4));
 });
 
-test("等效额度：未达到预警线时注入极大上限，不按计数器换算", () => {
-  const resetAt = NOW + HOUR;
-  const result = computeTokenLimit({
-    outcome: outcome({ "5h": { remaining: 60, resetAt } }), // 已用 40 < 75
-    desktopUsage: usage(2_808_189),
-    warningPercent: 75,
+test("等效额度：选择 7d / 30d 时按对应窗口换算", () => {
+  const windows = {
+    "5h": { remaining: 90, resetAt: NOW + HOUR },
+    "7d": { remaining: 70, resetAt: NOW + 3 * 24 * HOUR },
+    "30d": { remaining: 30, resetAt: NOW + 12 * 24 * HOUR },
+  };
+  const sevenDays = computeTokenLimit({
+    outcome: outcome(windows),
+    warningPercent: 25,
+    window: "7d",
   });
-  assert.ok(result);
-  assert.equal(result.maxTokens, TOKEN_LIMIT_IDLE_MAX_TOKENS);
-  assert.equal(result.windowHours, 5);
-  assert.equal(result.windowStartMs, resetAt - 5 * HOUR);
-  assert.equal(result.warningPercent, 75);
-});
+  assert.ok(sevenDays);
+  assert.equal(sevenDays.usedTokens, TOKEN_LIMIT_MAX_TOKENS * 0.3);
+  assert.equal(sevenDays.windowHours, 168, "7d 窗口是 168 小时");
+  assert.equal(sevenDays.windowStartMs, windows["7d"].resetAt - 168 * HOUR);
 
-test("等效额度：低于预警线时无需计数器也注入极大上限", () => {
-  const result = computeTokenLimit({
-    outcome: outcome({ "5h": { remaining: 60, resetAt: NOW + HOUR } }),
-    desktopUsage: null,
-    warningPercent: 75,
+  const thirtyDays = computeTokenLimit({
+    outcome: outcome(windows),
+    warningPercent: 25,
+    window: "30d",
   });
-  assert.ok(result);
-  assert.equal(result.maxTokens, TOKEN_LIMIT_IDLE_MAX_TOKENS);
+  assert.ok(thirtyDays);
+  assert.equal(thirtyDays.usedTokens, TOKEN_LIMIT_MAX_TOKENS * 0.7);
+  assert.equal(thirtyDays.windowHours, 720, "30d 窗口是 720 小时（Desktop 上限）");
 });
 
-test("等效额度：查询失败、无 5h 窗口、无计数器、计数器为零时均返回 null", () => {
-  const base = { warningPercent: 75 };
+test("等效额度：选择 7d 但供应商只返回 5h 时返回 null", () => {
   assert.equal(
     computeTokenLimit({
-      ...base,
+      outcome: outcome({ "5h": { remaining: 50 } }),
+      warningPercent: 25,
+      window: "7d",
+    }),
+    null,
+  );
+});
+
+test("等效额度：低于预警线也更新 Usage，达到预警线行为一致", () => {
+  const below = computeTokenLimit({
+    outcome: outcome({ "5h": { remaining: 60 } }),
+    warningPercent: 75,
+  });
+  assert.ok(below);
+  assert.equal(below.usedTokens, TOKEN_LIMIT_MAX_TOKENS * 0.4);
+
+  const exact = computeTokenLimit({
+    outcome: outcome({ "5h": { remaining: 75 } }),
+    warningPercent: 25,
+  });
+  assert.ok(exact);
+  assert.equal(exact.usedTokens, TOKEN_LIMIT_MAX_TOKENS * 0.25);
+});
+
+test("等效额度：查询失败或没有 5h 窗口时返回 null", () => {
+  assert.equal(
+    computeTokenLimit({
       outcome: outcome({ "5h": { remaining: 10 } }, false),
-      desktopUsage: usage(1000),
+      warningPercent: 75,
     }),
     null,
     "查询失败",
   );
   assert.equal(
     computeTokenLimit({
-      ...base,
-      outcome: outcome({ "7d": { remaining: 10, resetAt: NOW + HOUR } }),
-      desktopUsage: usage(1000),
+      outcome: outcome({ "7d": { remaining: 10 } }),
+      warningPercent: 75,
     }),
     null,
-    "没有 5h 窗口（只有 7d）",
-  );
-  assert.equal(
-    computeTokenLimit({
-      ...base,
-      outcome: outcome({ "5h": { remaining: 10, resetAt: NOW + HOUR } }),
-      desktopUsage: null,
-    }),
-    null,
-    "无计数器",
-  );
-  assert.equal(
-    computeTokenLimit({
-      ...base,
-      outcome: outcome({ "5h": { remaining: 10, resetAt: NOW + HOUR } }),
-      desktopUsage: usage(0),
-    }),
-    null,
-    "计数为零（新窗口）",
+    "只有 7d，没有 5h",
   );
 });
 
-test("fiveHourUsedPercent：只取 5h 窗口的已用百分比", () => {
+test("windowUsedPercent：只取 5h 窗口的已用百分比", () => {
   assert.equal(
-    fiveHourUsedPercent(
+    windowUsedPercent(
       outcome({
         "5h": { remaining: 80 },
         "7d": { remaining: 40 },
       }),
+      "5h",
     ),
     20,
   );
-  assert.equal(fiveHourUsedPercent(outcome({ "7d": { remaining: 40 } })), null, "无 5h 数据");
-  assert.equal(fiveHourUsedPercent(outcome({}, true)), null);
-  assert.equal(fiveHourUsedPercent(outcome({ "5h": { remaining: 10 } }, false)), null);
+  assert.equal(windowUsedPercent(outcome({ "7d": { remaining: 40 } }), "5h"), null);
+  assert.equal(windowUsedPercent(outcome({}, true), "5h"), null);
+  assert.equal(windowUsedPercent(outcome({ "5h": { remaining: 10 } }, false), "5h"), null);
 });
 
-test("等效额度：5h 窗口缺 resetAt 时窗口起点缺省、小时数为周期", () => {
+test("等效额度：缺 resetAt 时窗口起点缺省", () => {
   const result = computeTokenLimit({
     outcome: outcome({ "5h": { remaining: 10 } }),
-    desktopUsage: usage(1_000_000),
     warningPercent: 75,
   });
   assert.ok(result);
@@ -163,26 +161,30 @@ test("等效额度：5h 窗口缺 resetAt 时窗口起点缺省、小时数为�
   assert.equal(result.windowStartMs, undefined);
 });
 
-test("计数器对齐：旧窗口已过期时计数归零，未过期保留", () => {
-  const desired = NOW - 2 * HOUR;
-  // 旧窗口起点在 6 小时前 → 起点 + 5h 已过期 → 归零
+test("等效计数：写入目标用量并保留有效的供应商窗口起点", () => {
+  const start = NOW - 2 * HOUR;
   assert.deepEqual(
-    alignDesktopTokenCounter(
-      { windowStartMs: NOW - 6 * HOUR, inputTokens: 500, outputTokens: 300 },
-      desired,
-      5,
-      NOW,
-    ),
-    { windowStartMs: desired, inputTokens: 0, outputTokens: 0 },
-  );
-  // 旧窗口起点在 1 小时前 → 未过期 → 保留计数
-  assert.deepEqual(
-    alignDesktopTokenCounter(
+    equivalentDesktopTokenCounter(
       { windowStartMs: NOW - HOUR, inputTokens: 500, outputTokens: 300 },
-      desired,
+      35_000_000,
+      start,
       5,
       NOW,
     ),
-    { windowStartMs: desired, inputTokens: 500, outputTokens: 300 },
+    { windowStartMs: start, inputTokens: 35_000_000, outputTokens: 0 },
+  );
+});
+
+test("等效计数：采用未过期的供应商起点；未来或过期起点回落到当前时刻", () => {
+  const current = { windowStartMs: NOW - 6 * HOUR, inputTokens: 500, outputTokens: 300 };
+  assert.deepEqual(
+    equivalentDesktopTokenCounter(current, 100, NOW - 2 * HOUR, 5, NOW),
+    { windowStartMs: NOW - 2 * HOUR, inputTokens: 100, outputTokens: 0 },
+    "Desktop 旧窗口过期，但供应商当前窗口仍有效",
+  );
+  assert.deepEqual(
+    equivalentDesktopTokenCounter(current, 100, NOW + HOUR, 5, NOW),
+    { windowStartMs: NOW, inputTokens: 100, outputTokens: 0 },
+    "未来起点且旧窗口过期",
   );
 });

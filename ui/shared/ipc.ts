@@ -356,6 +356,8 @@ export interface LimitTestResultDto {
 export interface TokenLimitSettingsDto {
   readonly enabled: boolean;
   readonly warningPercent: number;
+  /** 参与换算的额度窗口：5h / 7d / 30d。 */
+  readonly window: "5h" | "7d" | "30d";
 }
 
 /** 用量采集来源（设置页「用量」章节使用）。 */

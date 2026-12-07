@@ -26,11 +26,11 @@ export type { QuotaRange } from "./windows.ts";
 export * as script from "./script/index.ts";
 export { remainingPercentOf } from "./remaining.ts";
 export {
-  alignDesktopTokenCounter,
+  equivalentDesktopTokenCounter,
   computeTokenLimit,
   TOKEN_LIMIT_KEYS,
-  TOKEN_LIMIT_IDLE_MAX_TOKENS,
-  fiveHourUsedPercent,
+  TOKEN_LIMIT_MAX_TOKENS,
+  windowUsedPercent,
 } from "./tokenlimit.ts";
 export type { ComputeTokenLimitInput, DesktopTokenCounter, TokenLimitSettings } from "./tokenlimit.ts";
 export {

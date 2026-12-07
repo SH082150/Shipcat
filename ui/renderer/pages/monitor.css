@@ -731,10 +731,9 @@ html[data-theme="dark"] .page--monitor {
   font-weight: 500;
 }
 
-/* 左侧名称与重置时间、中间细轨道、右侧剩余比例。 */
+/* Desktop 风格：标题与重置、整条轨道、用量摘要与百分比三层布局。 */
 .page--monitor .limit-window {
   display: flex;
-  container-type: inline-size;
   flex-direction: column;
   gap: 10px;
   padding: 20px 0;
@@ -747,21 +746,10 @@ html[data-theme="dark"] .page--monitor {
 }
 
 .page--monitor .limit-window-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "identity remaining"
-    "track track";
-  align-items: baseline;
-  gap: 12px 16px;
-}
-
-.page--monitor .limit-window-identity {
   display: flex;
-  grid-area: identity;
-  flex-direction: column;
-  min-width: 0;
-  gap: 5px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .page--monitor .limit-window-name {
@@ -773,17 +761,16 @@ html[data-theme="dark"] .page--monitor {
 }
 
 .page--monitor .limit-window-reset {
-  overflow: hidden;
+  flex-shrink: 0;
   color: var(--monitor-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
+  text-align: right;
   white-space: nowrap;
 }
 
 .page--monitor .limit-track {
   position: relative;
-  grid-area: track;
   width: 100%;
   min-width: 0;
   height: 8px;
@@ -821,8 +808,15 @@ html[data-theme="dark"] .page--monitor {
   }
 }
 
+.page--monitor .limit-window-usage {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .page--monitor .limit-window-remaining {
-  grid-area: remaining;
+  flex-shrink: 0;
   color: var(--monitor-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -831,19 +825,17 @@ html[data-theme="dark"] .page--monitor {
 }
 
 .page--monitor .limit-window-summary {
+  min-width: 0;
   color: var(--monitor-faint);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
 }
 
-@container (min-width: 36rem) {
-  .page--monitor .limit-window-head {
-    grid-template-columns: 13rem minmax(1.75rem, 1fr) minmax(0, 28.25rem) minmax(5.5rem, auto);
-    grid-template-areas: "identity . track remaining";
-    align-items: center;
-    gap: 12px;
-  }
+.page--monitor .limit-window-provider {
+  color: var(--monitor-faint);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .page--monitor .monitor-limit-note {

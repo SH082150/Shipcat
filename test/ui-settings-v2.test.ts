@@ -487,7 +487,7 @@ test("常规页的了解更多进入关于章节，并同步菜单高亮", () =>
     assert.equal(byRole(root, "nav-about").getAttribute("aria-current"), "page");
     const info = textOf(byRole(root, "pane-about"));
     assert.match(info, /Shipcat/);
-    assert.match(info, /0\.3\.3/);
+    assert.match(info, /0\.4\.0/);
   } finally {
     modal.cleanup();
   }
@@ -547,11 +547,11 @@ test("隐私页给出本地优先声明与存储说明", () => {
   }
 });
 
-test("系统页显示 0.3.3 与开机自启开关", () => {
+test("系统页显示 0.4.0 与开机自启开关", () => {
   const modal = mount({ section: "system" });
   try {
     const { root } = modal;
-    assert.equal(textOf(byRole(root, "app-version")), "0.3.3");
+    assert.equal(textOf(byRole(root, "app-version")), "0.4.0");
 
     const launch = byRole(root, "launch-at-login");
     assert.equal(launch.getAttribute("role"), "switch");
@@ -855,7 +855,7 @@ test("通知页：自适应用量提醒开关与预警百分比（25–100）", 
   const saved: { enabled: boolean; warningPercent: number }[] = [];
   const modal = mount({
     section: "notifications",
-    tokenLimit: { enabled: false, warningPercent: 75 },
+    tokenLimit: { enabled: false, warningPercent: 75, window: "5h" },
     onSaveTokenLimit: async (settings) => {
       saved.push(settings);
       return { ok: true, value: settings };
@@ -876,7 +876,7 @@ test("通知页：自适应用量提醒开关与预警百分比（25–100）", 
     byRole(root, "token-limit-percent").value = "90";
     byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
     await flushFocus();
-    assert.deepEqual(saved[1], { enabled: true, warningPercent: 90 });
+    assert.deepEqual(saved[1], { enabled: true, warningPercent: 90, window: "5h" });
 
     byRole(root, "token-limit-percent").value = "10";
     byRole(root, "token-limit-percent").dispatchEvent(new FakeEvent("change"));
@@ -884,6 +884,14 @@ test("通知页：自适应用量提醒开关与预警百分比（25–100）", 
     assert.equal(saved.length, 2, "越界值不保存");
     assert.equal(byRole(root, "token-limit-percent").value, "90", "非法值回滚");
     assert.equal(byRole(root, "token-limit-error").hidden, false);
+
+    // 统计窗口：默认 5h，可切换 7d / 30d 并保存
+    const windowSelect = byRole(root, "token-limit-window") as unknown as HTMLSelectElement;
+    assert.equal(windowSelect.value, "5h");
+    windowSelect.value = "7d";
+    windowSelect.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.deepEqual(saved[2], { enabled: true, warningPercent: 90, window: "7d" });
   } finally {
     modal.cleanup();
   }

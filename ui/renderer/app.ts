@@ -1273,6 +1273,7 @@ function profileModelDraft(model: ModelEntryDto): ProfileModelDraft {
   return {
     name: model.name,
     ...(model.labelOverride === undefined ? {} : { labelOverride: model.labelOverride }),
+    ...(model.descriptionOverride === undefined ? {} : { descriptionOverride: model.descriptionOverride }),
     ...(model.supports1m === undefined ? {} : { supports1m: model.supports1m }),
     ...(model.prefer1m === undefined ? {} : { prefer1m: model.prefer1m }),
     ...(model.anthropicFamilyTier === undefined

@@ -27,9 +27,17 @@ export interface StatusLineSettings {
 }
 
 /** 自适应用量提醒：全局开关 + 预警百分比（25–100）。 */
+/** 参与换算的额度窗口。 */
+export type TokenLimitWindow = "5h" | "7d" | "30d";
+
+export const TOKEN_LIMIT_WINDOWS: readonly TokenLimitWindow[] = ["5h", "7d", "30d"];
+export const TOKEN_LIMIT_WINDOW_DEFAULT: TokenLimitWindow = "5h";
+
 export interface TokenLimitSettings {
   readonly enabled: boolean;
   readonly warningPercent: number;
+  /** 用哪个供应商额度窗口换算 Desktop 限额（默认 5 小时）。 */
+  readonly window: TokenLimitWindow;
 }
 
 export interface Settings {
@@ -58,7 +66,11 @@ export function defaultSettings(): Settings {
     version: 1,
     usage: { sources: [{ ...DEFAULT_SOURCE }] },
     statusLine: { enabled: false },
-    tokenLimit: { enabled: false, warningPercent: TOKEN_LIMIT_WARNING_DEFAULT },
+    tokenLimit: {
+      enabled: false,
+      warningPercent: TOKEN_LIMIT_WARNING_DEFAULT,
+      window: TOKEN_LIMIT_WINDOW_DEFAULT,
+    },
   };
 }
 
@@ -113,9 +125,14 @@ function normalizeStatusLine(value: unknown): StatusLineSettings {
 
 function normalizeTokenLimit(value: unknown): TokenLimitSettings {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return { enabled: false, warningPercent: TOKEN_LIMIT_WARNING_DEFAULT };
+    return {
+      enabled: false,
+      warningPercent: TOKEN_LIMIT_WARNING_DEFAULT,
+      window: TOKEN_LIMIT_WINDOW_DEFAULT,
+    };
   }
   const record = value as Record<string, unknown>;
+  const window = TOKEN_LIMIT_WINDOWS.find((item) => item === record.window) ?? TOKEN_LIMIT_WINDOW_DEFAULT;
   const raw = record.warningPercent;
   const warningPercent =
     typeof raw === "number" &&
@@ -125,7 +142,7 @@ function normalizeTokenLimit(value: unknown): TokenLimitSettings {
     raw <= TOKEN_LIMIT_WARNING_MAX
       ? raw
       : TOKEN_LIMIT_WARNING_DEFAULT;
-  return { enabled: record.enabled === true, warningPercent };
+  return { enabled: record.enabled === true, warningPercent, window };
 }
 
 /** 把任意 JSON 归一成合法配置；各章节独立回落，互不擦除。 */

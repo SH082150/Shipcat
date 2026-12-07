@@ -1,23 +1,20 @@
 /**
- * 等效 token 额度：把供应商的百分比额度换算成 Desktop 的 token 限额配置。
+ * 等效 token 额度：把供应商某个额度窗口的已用百分比映射成 Desktop 原生限额。
  *
- * Desktop（3P）的 inferenceMaxTokensPerWindow 按本地 token 计数工作。
- * 直接读 Desktop 自己的计数器（cowork_account_settings.json 的
- * `__token_usage`），设 cap = 计数器当前值 ÷ 使用率 P，则 Desktop 显示的
- * 百分比 ≈ 供应商口径，无需估算本地消耗。
- *
- * 只看 5 小时窗口换算（7d/30d 不参与）。已用百分比低于预警线时不按计数器
- * 换算（小占比时粒度误差会放大），改为注入极大上限——配置键始终存在，
- * Desktop 的 2 分钟热刷新链路就一直生效，显示百分比≈0、永不触顶。
- * 数据不可用时返回 null（等同未配置）。
+ * Desktop 不会监听本地 configLibrary 文件变化，因此 maxTokens 固定不变；
+ * 每次同步改写它每次查询都会重读的 __token_usage 计数：
+ * - 所有水位：used = 固定上限 × 已用百分比，Usage 始终显示真实比例；
+ * - 对话中的接近警告由 Desktop 的 warningPercent 控制，低于时不提示。
+ * 窗口由设置决定（5h / 7d / 30d，默认 5h）；
+ * 查询失败或没有该窗口数据时返回 null（等同未配置）。
  */
 
 import { QUOTA_WINDOW_PERIOD_MS } from "./limit.ts";
 import { remainingPercentOf } from "./remaining.ts";
 import type { QuotaQueryOutcome } from "./script/types.ts";
+import type { TokenLimitWindow } from "../settings/index.ts";
 
-/** 参与换算的窗口：只看 5 小时。 */
-const WINDOW_KEY = "5h" as const;
+export type { TokenLimitWindow };
 
 /** 写入档案透传块的三件套键名。 */
 export const TOKEN_LIMIT_KEYS = {
@@ -27,53 +24,43 @@ export const TOKEN_LIMIT_KEYS = {
 } as const;
 
 /**
- * 低于预警线时注入的极大上限（10 亿 token）。
- * 让 Desktop 的限额条显示≈0%、永不警告，同时保持配置键存在，
- * 使 configRecheckIntervalMinutes 的热刷新持续生效。
+ * 固定 token 上限（10 亿）。只作为百分比容器，不再随供应商额度变化，
+ * 避免依赖 Desktop 对本地 configLibrary 的不可靠热更新。
  */
-export const TOKEN_LIMIT_IDLE_MAX_TOKENS = 1_000_000_000;
+export const TOKEN_LIMIT_MAX_TOKENS = 1_000_000_000;
 
 export interface TokenLimitSettings {
   readonly maxTokens: number;
   readonly windowHours: number;
   readonly warningPercent: number;
-  /**
-   * 期望 Desktop 计数器采用的窗口起点（= 供应商 resetAt − windowHours）。
-   * 调用方应把它写进 cowork_account_settings.json 的 __token_usage.windowStartMs，
-   * 使 Desktop 显示的 "Resets at …" 与供应商重置时刻一致——windowHours 只接受
-   * 整数小时（schema 校验 .int()），靠它凑不出准确分钟，只能改窗口起点。
-   * 供应商未提供 resetAt 时缺省。
-   */
+  /** 应写入 Desktop __token_usage 的等效已用 token 总数。 */
+  readonly usedTokens: number;
+  /** 供应商窗口起点；用于让 Resets at 对齐供应商重置时刻。 */
   readonly windowStartMs?: number;
 }
 
-/** Desktop 计数器文件里的原始条目（保留输入/输出拆分）。 */
+/** Desktop 计数器文件里的原始条目。 */
 export interface DesktopTokenCounter {
   readonly windowStartMs: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
 }
 
-/** Desktop 自己维护的 token 计数器（只含 input + output）。 */
-export interface DesktopTokenUsage {
-  readonly used: number;
-  readonly windowStartMs: number;
-}
-
 export interface ComputeTokenLimitInput {
   readonly outcome: QuotaQueryOutcome;
-  /** Desktop 计数器读数；读不到或窗口已过期时为 null。 */
-  readonly desktopUsage: DesktopTokenUsage | null;
   /** 已用百分比达到该值时 Desktop 给出接近警告。 */
   readonly warningPercent: number;
+  /** 参与换算的额度窗口，默认 5 小时。 */
+  readonly window?: TokenLimitWindow;
 }
 
-/**
- * 5 小时窗口的已用百分比（100 − 剩余）；查询失败或没有 5h 数据返回 null。
- */
-export function fiveHourUsedPercent(outcome: QuotaQueryOutcome): number | null {
+/** 指定窗口的已用百分比（100 − 剩余）；查询失败或没有该窗口数据返回 null。 */
+export function windowUsedPercent(
+  outcome: QuotaQueryOutcome,
+  window: TokenLimitWindow,
+): number | null {
   if (!outcome.ok || outcome.result === undefined) return null;
-  const reading = outcome.result.windows?.[WINDOW_KEY];
+  const reading = outcome.result.windows?.[window];
   if (reading === undefined) return null;
   const remaining = remainingPercentOf(reading);
   if (remaining === null) return null;
@@ -81,71 +68,45 @@ export function fiveHourUsedPercent(outcome: QuotaQueryOutcome): number | null {
 }
 
 /**
- * 把 Desktop 计数器对齐到供应商窗口：起点改为 desiredStartMs。
- * 若旧窗口已过期（起点 + 窗口长度 ≤ 现在），计数归零——上一窗口的消耗
- * 不带入新窗口，与供应商口径一致；未过期则保留计数。
+ * 生成 Desktop 的等效计数。计数全部放在 inputTokens 中，Desktop 只按
+ * input + output 计算限额；后续真实消耗会继续累加，下一次同步再校正。
+ * 起点在未来或已过期时回落到当前时刻，符合 Desktop 的窗口重置行为。
  */
-export function alignDesktopTokenCounter(
+export function equivalentDesktopTokenCounter(
   current: DesktopTokenCounter,
-  desiredStartMs: number,
+  usedTokens: number,
+  desiredStartMs: number | undefined,
   windowHours: number,
   now: number = Date.now(),
 ): DesktopTokenCounter {
-  const expired = current.windowStartMs + windowHours * 3_600_000 <= now;
-  return {
-    windowStartMs: desiredStartMs,
-    inputTokens: expired ? 0 : current.inputTokens,
-    outputTokens: expired ? 0 : current.outputTokens,
-  };
+  let windowStartMs = desiredStartMs ?? current.windowStartMs;
+  if (windowStartMs > now) windowStartMs = current.windowStartMs;
+  if (windowStartMs > now || windowStartMs + windowHours * 3_600_000 <= now) {
+    windowStartMs = now;
+  }
+  return { windowStartMs, inputTokens: usedTokens, outputTokens: 0 };
 }
 
 /**
- * 只看 5 小时窗口，按 Desktop 计数器 / P 反推等效总额。
- *
- * 返回 null 的情形（调用方应移除配置键，等同未配置）：
- * - 查询失败或没有 5h 窗口数据
- * - 已用百分比达到预警线，但读不到 Desktop 计数器或计数为零（新窗口刚开始）
- *
- * 已用百分比低于预警线时返回极大上限（TOKEN_LIMIT_IDLE_MAX_TOKENS），
- * 不读计数器——小占比时 used/P 的粒度误差会放大，且此时本就不该限额。
- * windowHours 固定为 5；重置时刻的精确对齐通过 windowStartMs 写文件完成。
+ * 固定上限并按所选窗口的已用百分比生成等效计数。
+ * 只有查询失败、没有该窗口或窗口数据无效时返回 null。
  */
 export function computeTokenLimit(input: ComputeTokenLimitInput): TokenLimitSettings | null {
-  const { outcome } = input;
-  if (!outcome.ok || outcome.result === undefined) return null;
-  const reading = outcome.result.windows?.[WINDOW_KEY];
-  if (reading === undefined) return null;
-  const remaining = remainingPercentOf(reading);
-  if (remaining === null) return null;
-  const usedPercent = 100 - remaining;
+  const window = input.window ?? "5h";
+  const usedPercent = windowUsedPercent(input.outcome, window);
+  if (usedPercent === null) return null;
+  const reading = input.outcome.result!.windows![window]!;
 
-  const period = QUOTA_WINDOW_PERIOD_MS[WINDOW_KEY];
+  const period = QUOTA_WINDOW_PERIOD_MS[window];
   const windowHours = Math.round(period / 3_600_000);
-  // 供应商窗口的真实起点；调用方写进 Desktop 计数器文件完成精确对齐。
   const desiredStartMs = reading.resetAt === undefined ? undefined : reading.resetAt - period;
   const aligned = desiredStartMs === undefined ? {} : { windowStartMs: desiredStartMs };
 
-  // 低于预警线：不按计数器换算，注入极大上限保持热刷新链路存活。
-  if (usedPercent < input.warningPercent) {
-    return {
-      maxTokens: TOKEN_LIMIT_IDLE_MAX_TOKENS,
-      windowHours,
-      warningPercent: input.warningPercent,
-      ...aligned,
-    };
-  }
-
-  const usage = input.desktopUsage;
-  if (usage === null || usage.used <= 0) return null;
-
-  // 显示 = used / cap = P：与供应商口径一致，不加安全余量——
-  // Desktop 计数的每个 token 都经过供应商，两边同比增长，
-  // 显示值在两次同步之间不会跑飞。
-  const maxTokens = Math.ceil(usage.used / (usedPercent / 100));
   return {
-    maxTokens,
+    maxTokens: TOKEN_LIMIT_MAX_TOKENS,
     windowHours,
     warningPercent: input.warningPercent,
+    usedTokens: Math.round(TOKEN_LIMIT_MAX_TOKENS * (usedPercent / 100)),
     ...aligned,
   };
 }
