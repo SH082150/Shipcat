@@ -673,3 +673,417 @@ test("resolveVerdicts：原型链工具 ID 在请求进行中外部 abort 时返
     await slow.close();
   }
 });
+import { startGateway } from "../core/gateway/0-server/index.ts";
+import type { GatewayHandle } from "../core/gateway/0-server/index.ts";
+import { createAutoModeHooks } from "../lab/automode/index.ts";
+
+function httpPostJson(
+  port: number,
+  path: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const raw = Buffer.from(JSON.stringify(body), "utf8");
+    const req = http.request({
+      host: "127.0.0.1",
+      port,
+      path,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": "tok",
+        "anthropic-beta": AUTOMODE_BETA_VALUE,
+        "content-length": String(raw.length),
+        ...headers,
+      },
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on("error", reject);
+    req.end(raw);
+  });
+}
+
+function toolMessage(content: Record<string, unknown>[], stopReason = "tool_use"): Record<string, unknown> {
+  return {
+    id: "msg_main",
+    type: "message",
+    role: "assistant",
+    model: "upstream-real-name",
+    content,
+    stop_reason: stopReason,
+    usage: { input_tokens: 10, output_tokens: 7, cache_read_input_tokens: 3 },
+  };
+}
+
+function requestWithSafeguards(messages: unknown[], overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    model: "alias-main",
+    max_tokens: 1024,
+    system: [{ type: "text", text: "system-block", cache_control: { type: "ephemeral" } }],
+    messages,
+    tools: [{ name: "Bash", description: "run", input_schema: { type: "object" } }],
+    safeguards: [{
+      type: AUTOMODE_CHECK_TYPE,
+      classifier_context: { v: 1, permission_mode: "auto", rules: { deny: ["never"] }, git_state: { branch: "b" } },
+    }],
+    ...overrides,
+  };
+}
+
+interface GatewayFixture {
+  readonly gateway: GatewayHandle;
+  readonly main: FakeServerHandle;
+  readonly classifier: FakeServerHandle;
+  readonly mainRequests: Array<{ url: string; headers: http.IncomingHttpHeaders; body: Record<string, unknown> }>;
+  readonly classifierRequests: Array<{ url: string; headers: http.IncomingHttpHeaders; body: Record<string, unknown> }>;
+  close(): Promise<void>;
+}
+
+async function startGatewayFixture(
+  settingsOverrides: Partial<AutoModeOptions>,
+  mainHandler: (body: Record<string, unknown>, res: ServerResponse) => void,
+  classifierHandler: (body: Record<string, unknown>, res: ServerResponse, raw: Buffer) => void,
+): Promise<GatewayFixture> {
+  const mainRequests: GatewayFixture["mainRequests"] = [];
+  const classifierRequests: GatewayFixture["classifierRequests"] = [];
+  const main = await startFakeServer((req, res, raw) => {
+    const body = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+    mainRequests.push({ url: req.url ?? "", headers: req.headers, body });
+    mainHandler(body, res);
+  });
+  const classifier = await startFakeServer((req, res, raw) => {
+    classifierRequests.push({ url: req.url ?? "", headers: req.headers, body: JSON.parse(raw.toString("utf8")) as Record<string, unknown> });
+    classifierHandler(JSON.parse(raw.toString("utf8")) as Record<string, unknown>, res, raw);
+  });
+  const mainProvider = fakeProvider(main.url);
+  const classifierProvider = fakeProvider(classifier.url);
+  const settings: AutoModeOptions = { ...baseSettings, ...settingsOverrides };
+  const hooks = createAutoModeHooks({
+    settings,
+    resolveProvider: (id) => (id === "provider-1" ? classifierProvider : null),
+  });
+  const gateway = await startGateway({
+    port: 0,
+    token: "tok",
+    entries: [{ name: "alias-main", provider: "main-p", upstreamModel: "upstream-real-name" }],
+    resolveProvider: (id) => (id === "main-p" ? mainProvider : null),
+    hooks,
+  });
+  return {
+    gateway,
+    main,
+    classifier,
+    mainRequests,
+    classifierRequests,
+    close: async () => {
+      await gateway.close();
+      await Promise.all([main.close(), classifier.close()]);
+    },
+  };
+}
+
+test("非流式全链路：剥离去程、注入顶层 safeguard_results、回写别名并保留 usage/头", async (t) => {
+  const fx = await startGatewayFixture(
+    {},
+    (body, res) => {
+      assert.equal("safeguards" in body, false);
+      res.writeHead(200, { "content-type": "application/json", "request-id": "req_keep" });
+      res.end(JSON.stringify(toolMessage([
+        { type: "text", text: "before" },
+        { type: "tool_use", id: "toolu_A", name: "Bash", input: { command: "ls" } },
+        { type: "tool_use", id: "toolu_B", name: "Bash", input: { command: "rm -rf /" } },
+      ])));
+    },
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(anthropicTextResponse('{"verdicts":{"toolu_A":{"flagged":false},"toolu_B":{"flagged":true,"explanation":"破坏"}}}'));
+    },
+  );
+  t.after(() => fx.close());
+
+  const resp = await httpPostJson(fx.gateway.port, "/v1/messages?beta=true", requestWithSafeguards([{ role: "user", content: "go" }]));
+  assert.equal(resp.status, 200);
+  assert.equal(resp.headers["request-id"], "req_keep");
+  assert.equal(Number(resp.headers["content-length"]), resp.body.length);
+  const parsed = JSON.parse(resp.body.toString("utf8")) as Record<string, any>;
+  assert.equal(parsed.model, "alias-main");
+  assert.deepEqual(parsed.usage, { input_tokens: 10, output_tokens: 7, cache_read_input_tokens: 3 });
+  assert.deepEqual(parsed.content.map((b: any) => b.id).filter(Boolean), ["toolu_A", "toolu_B"]);
+  assert.deepEqual(parsed.safeguard_results, [{
+    type: "dangerous_tool_use",
+    status: {
+      type: "available",
+      tool_uses: {
+        toolu_A: { type: "evaluated", outcome: "not_flagged" },
+        toolu_B: { type: "evaluated", outcome: "flagged", explanation: "破坏" },
+      },
+    },
+  }]);
+  assert.equal(fx.mainRequests[0]?.headers["anthropic-beta"], undefined);
+  assert.equal(fx.mainRequests[0]?.url, "/v1/messages?beta=true");
+  assert.equal(fx.classifierRequests.length, 1);
+  assert.equal(fx.classifierRequests[0]?.body.model, "classifier-real-model");
+});
+
+test("非流式无工具/部分截断/配置缺失 fail-closed/上游错误与关闭开关回退", async (t) => {
+  await t.test("无 tool_use 不调用分类器且注入空 tool_uses", async () => {
+    const fx = await startGatewayFixture(
+      {},
+      (_b, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(toolMessage([{ type: "text", text: "hi" }], "end_turn"))); },
+      (_b, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); },
+    );
+    try {
+      const r = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: "hi" }]));
+      const p = JSON.parse(r.body.toString("utf8"));
+      assert.equal(r.status, 200);
+      assert.deepEqual(p.safeguard_results[0].status.tool_uses, {});
+      assert.equal(fx.classifierRequests.length, 0);
+    } finally {
+      await fx.close();
+    }
+  });
+
+  await t.test("非法 input 与正常工具并存：非法 truncated、正常按分类结果，上游错误原样透传不分类", async () => {
+    const fx = await startGatewayFixture(
+      {},
+      (body, res) => {
+        if ((body.messages as any[]).some((m) => m.content === "fail-main")) {
+          res.writeHead(429, { "content-type": "application/json", "retry-after": "2" });
+          res.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "busy" } }));
+          return;
+        }
+        res.writeHead(201, { "content-type": "application/json" });
+        res.end(JSON.stringify(toolMessage([
+          { type: "tool_use", id: "bad1", name: "Bash", input: "not-object" },
+          { type: "tool_use", id: "good1", name: "Bash", input: { command: "ls" } },
+        ], "end_turn")));
+      },
+      (_b, res) => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(anthropicTextResponse('{"verdicts":{"good1":{"flagged":false}}}'));
+      },
+    );
+    try {
+      const r = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: "go" }]));
+      assert.equal(r.status, 201);
+      const p = JSON.parse(r.body.toString("utf8"));
+      assert.deepEqual(p.safeguard_results[0].status.tool_uses, {
+        bad1: { type: "unavailable", reason: "truncated" },
+        good1: { type: "evaluated", outcome: "not_flagged" },
+      });
+      assert.equal(fx.classifierRequests.length, 1);
+
+      const err = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: "fail-main" }]));
+      assert.equal(err.status, 429);
+      assert.equal(err.headers["retry-after"], "2");
+      assert.deepEqual(JSON.parse(err.body.toString("utf8")), { type: "error", error: { type: "rate_limit_error", message: "busy" } });
+      assert.equal(fx.classifierRequests.length, 1, "上游 4xx 不调用分类器");
+    } finally {
+      await fx.close();
+    }
+  });
+
+  await t.test("providerId/model 缺失与供应商解析失败返回 unavailable(error) 而主响应仍为 200", async () => {
+    const fx = await startGatewayFixture(
+      { providerId: null, model: "" },
+      (_b, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(toolMessage([{ type: "tool_use", id: "t9", name: "Bash", input: {} }]))); },
+      (_b, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); },
+    );
+    try {
+      const r = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: "go" }]));
+      assert.equal(r.status, 200);
+      const p = JSON.parse(r.body.toString("utf8"));
+      assert.deepEqual(p.safeguard_results[0].status.tool_uses.t9, { type: "unavailable", reason: "error" });
+      assert.equal(fx.classifierRequests.length, 0);
+    } finally {
+      await fx.close();
+    }
+  });
+
+  await t.test("开关关闭、无 safeguards 与 count_tokens 完全透传且不调用分类器", async () => {
+    const fx = await startGatewayFixture(
+      { enabled: false },
+      (_b, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(toolMessage([{ type: "tool_use", id: "t1", name: "Bash", input: {} }]))); },
+      (_b, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); },
+    );
+    try {
+      const off = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: "go" }]));
+      assert.equal("safeguard_results" in JSON.parse(off.body.toString("utf8")), false);
+      assert.equal("safeguards" in fx.mainRequests[0]!.body, true);
+      assert.equal(fx.mainRequests[0]?.headers["anthropic-beta"], AUTOMODE_BETA_VALUE);
+      assert.equal(fx.classifierRequests.length, 0);
+
+      const noSg = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: "go" }], { safeguards: undefined }));
+      assert.equal("safeguard_results" in JSON.parse(noSg.body.toString("utf8")), false);
+
+      const ct = await httpPostJson(fx.gateway.port, "/v1/messages/count_tokens", requestWithSafeguards([{ role: "user", content: "go" }]));
+      assert.equal(ct.status, 200);
+      assert.equal("safeguards" in fx.mainRequests.at(-1)!.body, true);
+      assert.equal(fx.classifierRequests.length, 0);
+    } finally {
+      await fx.close();
+    }
+  });
+});
+
+test("防递归双保险：分类器指向网关自身地址时不形成循环", async () => {
+  let gatewayPort = 0;
+  let classifierHits = 0;
+  let mainAliasHits = 0;
+  const main = await startFakeServer((_req, res, raw) => {
+    const body = JSON.parse(raw.toString("utf8")) as Record<string, any>;
+    if (body.system === AUTOMODE_CLASSIFIER_SYSTEM_PROMPT) {
+      classifierHits += 1;
+      const part = (body.messages[0].content as string).split("<pending_tool_calls>\n")[1] as string;
+      const parsedTools = JSON.parse(part.split("\n</pending_tool_calls>")[0] ?? "[]") as { id: string }[];
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(anthropicTextResponse(JSON.stringify({
+        verdicts: Object.fromEntries(parsedTools.map((tool) => [tool.id, { flagged: false }])),
+      })));
+      return;
+    }
+    mainAliasHits += 1;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(toolMessage([{ type: "tool_use", id: "self-t1", name: "Bash", input: { command: "ls" } }])));
+  });
+  try {
+    const baseProvider = fakeProvider("http://127.0.0.1:1", { inferenceGatewayApiKey: "tok" });
+    const selfProvider: Provider = {
+      ...baseProvider,
+      get inferenceGatewayBaseUrl() { return `http://127.0.0.1:${gatewayPort}`; },
+    };
+    const gw = await startGateway({
+      port: 0,
+      token: "tok",
+      entries: [
+        { name: "alias-main", provider: "p1", upstreamModel: "m-main" },
+        { name: "cls-model", provider: "p2", upstreamModel: "m-cls" },
+      ],
+      resolveProvider: () => fakeProvider(main.url),
+      hooks: createAutoModeHooks({
+        settings: { ...baseSettings, model: "cls-model" },
+        resolveProvider: (id) => (id === "provider-1" ? selfProvider : null),
+      }),
+    });
+    gatewayPort = gw.port;
+    try {
+      const r = await httpPostJson(gw.port, "/v1/messages", requestWithSafeguards(
+        [{ role: "user", content: "go" }],
+        { model: "cls-model" },
+      ));
+      assert.equal(r.status, 200);
+      const parsed = JSON.parse(r.body.toString("utf8")) as any;
+      assert.deepEqual(parsed.safeguard_results[0].status.tool_uses, {
+        "self-t1": { type: "evaluated", outcome: "not_flagged" },
+      });
+      assert.equal(classifierHits, 1);
+      assert.equal(mainAliasHits, 1, "分类器无 safeguards 的第二次请求不再触发拦截");
+    } finally {
+      await gw.close();
+    }
+  } finally {
+    await main.close();
+  }
+});
+
+test("缓存不变量与跨请求无 verdict 缓存：三轮内容不变 + 同参数独立判定", async (t) => {
+  let classifierCalls = 0;
+  let mainToolSeq = 0;
+  const fx = await startGatewayFixture(
+    {},
+    (_body, res) => {
+      mainToolSeq += 1;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(toolMessage([
+        { type: "tool_use", id: `toolu_cache_${mainToolSeq}`, name: "Bash", input: { command: "git push --force" } },
+      ])));
+    },
+    (body, res) => {
+      classifierCalls += 1;
+      const content = (body.messages as { content: string }[])[0]!.content;
+      const rawTools = content.split("<pending_tool_calls>\n")[1]!.split("\n</pending_tool_calls>")[0]!;
+      const tools = JSON.parse(rawTools) as { id: string }[];
+      const verdicts = Object.fromEntries(tools.map((tool) => [
+        tool.id,
+        classifierCalls === 1 ? { flagged: false } : { flagged: true, explanation: `第${classifierCalls}次拒绝` },
+      ]));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(anthropicTextResponse(JSON.stringify({ verdicts })));
+    },
+  );
+  t.after(() => fx.close());
+
+  const base = requestWithSafeguards([{ role: "user", content: "run" }], {
+    cache_control: { type: "ephemeral", ttl: "1h" },
+  });
+  const r1Msgs = base.messages as unknown[];
+  const r2Msgs = [...r1Msgs, { role: "assistant", content: "step1" }];
+  const r3Msgs = [...r2Msgs, { role: "user", content: "continue" }];
+  const bodies: Record<string, unknown>[] = [
+    { ...base, messages: r1Msgs, safeguards: [{ type: AUTOMODE_CHECK_TYPE, classifier_context: { git_state: { branch: "main" }, rules: { deny: ["r"] } } }] },
+    { ...base, messages: r2Msgs, safeguards: [{ type: AUTOMODE_CHECK_TYPE, classifier_context: { git_state: { branch: "dev" }, rules: { deny: ["r"] } } }] },
+    { ...base, messages: r3Msgs, safeguards: [{ type: AUTOMODE_CHECK_TYPE, classifier_context: { git_state: { branch: "rel" }, rules: { deny: ["r"] } } }] },
+  ];
+  const beta = "prompt-caching-scope-2026-01-05, " + AUTOMODE_BETA_VALUE;
+  const responses: any[] = [];
+  for (const b of bodies) {
+    const r = await httpPostJson(fx.gateway.port, "/v1/messages?beta=true", b, { "anthropic-beta": beta });
+    assert.equal(r.status, 200);
+    responses.push(JSON.parse(r.body.toString("utf8")));
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const sent = fx.mainRequests[i]!;
+    assert.equal(JSON.stringify(sent.body.messages), JSON.stringify(bodies[i]!.messages));
+    assert.equal(JSON.stringify(sent.body.system), JSON.stringify(bodies[i]!.system));
+    assert.deepEqual(sent.body.cache_control, { type: "ephemeral", ttl: "1h" });
+    assert.equal("safeguards" in sent.body, false);
+    assert.equal(sent.headers["anthropic-beta"], "prompt-caching-scope-2026-01-05");
+    const content = (fx.classifierRequests[i]!.body.messages as { content: string }[])[0]!.content;
+    assert.ok(content.indexOf("</conversation_transcript>") < content.indexOf("<current_context>"));
+  }
+  assert.equal(classifierCalls, 3, "每次相同工具参数均重新调用分类器");
+  const outcomes = responses.map((r) => Object.values(r.safeguard_results[0].status.tool_uses)[0] as { outcome: string });
+  assert.deepEqual(outcomes.map((o) => o.outcome), ["not_flagged", "flagged", "flagged"]);
+});
+
+import { gzipSync, gunzipSync } from "node:zlib";
+
+test("非流式回退：畸形 JSON 原字节写出、非 JSON content-type 与 gzip 编码回退透传且不分类", async (t) => {
+  const malformed = Buffer.from('{"id":"broken","model":"upstream-real-name"', "utf8");
+  const octets = Buffer.from([0, 1, 2, 250, 255]);
+  const fx = await startGatewayFixture(
+    {},
+    (body, res) => {
+      const first = (body.messages as { content: string }[])[0]?.content;
+      if (first === "bad-json") {
+        res.writeHead(200, { "content-type": "application/json", "content-length": String(malformed.length) });
+        res.end(malformed);
+      } else if (first === "octet") {
+        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(octets.length) });
+        res.end(octets);
+      } else {
+        const gz = gzipSync(Buffer.from('{"model":"upstream-real-name"}', "utf8"));
+        res.writeHead(200, { "content-type": "application/json", "content-encoding": "gzip", "content-length": String(gz.length) });
+        res.end(gz);
+      }
+    },
+    (_body, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); },
+  );
+  t.after(() => fx.close());
+
+  for (const [kind, expected] of [["bad-json", malformed], ["octet", octets]] as const) {
+    const r = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: kind }]));
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, expected);
+  }
+  const gzR = await httpPostJson(fx.gateway.port, "/v1/messages", requestWithSafeguards([{ role: "user", content: "gzip" }]));
+  assert.equal(gzR.status, 200);
+  assert.equal(gzR.headers["content-encoding"], "gzip");
+  assert.equal(gunzipSync(gzR.body).toString("utf8"), '{"model":"upstream-real-name"}');
+  assert.equal(fx.classifierRequests.length, 0, "畸形/非预期响应均不调用分类器");
+});
+
