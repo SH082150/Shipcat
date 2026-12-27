@@ -60,9 +60,22 @@ export interface ResolveVerdictsDeps {
   readonly resolveProvider: (providerId: string) => Provider | null;
 }
 
+function setVerdict(
+  target: Record<string, SafeguardVerdict>,
+  id: string,
+  verdict: SafeguardVerdict,
+): void {
+  Object.defineProperty(target, id, {
+    value: verdict,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
 function unavailableMap(ids: readonly string[], reason: UnavailableReason): Record<string, SafeguardVerdict> {
   const out: Record<string, SafeguardVerdict> = {};
-  for (const id of ids) out[id] = { type: "unavailable", reason };
+  for (const id of ids) setVerdict(out, id, { type: "unavailable", reason });
   return out;
 }
 
@@ -72,7 +85,7 @@ function fillMissing(
   reason: UnavailableReason,
 ): Record<string, SafeguardVerdict> {
   for (const id of ids) {
-    if (!(id in target)) target[id] = { type: "unavailable", reason };
+    if (!Object.hasOwn(target, id)) setVerdict(target, id, { type: "unavailable", reason });
   }
   return target;
 }
@@ -311,7 +324,7 @@ export async function resolveVerdicts(
   }
   if (scan.ids.length === 0 && !scan.idInvalid) return toolUses;
   if (scan.idInvalid) {
-    for (const id of new Set(scan.ids)) toolUses[id] = { type: "unavailable", reason: "error" };
+    for (const id of new Set(scan.ids)) setVerdict(toolUses, id, { type: "unavailable", reason: "error" });
     return toolUses;
   }
 
@@ -342,8 +355,9 @@ export async function resolveVerdicts(
         signal,
       );
       for (const id of scan.ids) {
+        if (!Object.hasOwn(classified, id)) continue;
         const verdict = classified[id];
-        if (verdict !== undefined) toolUses[id] = verdict;
+        if (verdict !== undefined) setVerdict(toolUses, id, verdict);
       }
     } catch {
       fillMissing(toolUses, scan.ids, "error");

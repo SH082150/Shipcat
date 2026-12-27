@@ -576,3 +576,100 @@ test("resolveVerdicts：空工具、preVerdicts、idInvalid、配置缺失与异
   }
 });
 
+const protoIds = ["constructor", "toString", "__proto__"];
+
+function assertOnlyOwnUnavailableErrors(out: Record<string, unknown>): void {
+  assert.deepEqual(Object.keys(out).slice().sort(), protoIds.slice().sort());
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+  for (const id of protoIds) {
+    assert.equal(Object.hasOwn(out, id), true, `missing own key ${id}`);
+    const desc = Object.getOwnPropertyDescriptor(out, id);
+    assert.ok(desc && "value" in desc && desc.enumerable === true);
+    assert.deepEqual(desc.value, { type: "unavailable", reason: "error" });
+  }
+}
+
+function protoScan(): ToolUseScanResult {
+  return {
+    ids: [...protoIds],
+    idInvalid: false,
+    evaluable: protoIds.map((id) => ({ id, name: "Bash", input: {} })),
+    preVerdicts: {},
+  };
+}
+
+test("resolveVerdicts：原型链工具 ID 在预取消、provider 缺失、idInvalid 与 HTTP 失败下仅有合法自有 verdict", async (t) => {
+  const preAc = new AbortController();
+  preAc.abort();
+  const pre = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => { throw new Error("should not be called"); } },
+    protoScan(),
+    [],
+    {},
+    preAc.signal,
+  );
+  assertOnlyOwnUnavailableErrors(pre);
+
+  const missingProvider = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => null },
+    protoScan(),
+    [],
+    {},
+  );
+  assertOnlyOwnUnavailableErrors(missingProvider);
+
+  const invalidIds = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => null },
+    { ...protoScan(), idInvalid: true },
+    [],
+    {},
+  );
+  assertOnlyOwnUnavailableErrors(invalidIds);
+
+  await t.test("HTTP 500 失败映射", async () => {
+    const fake = await startFakeServer((_req, res) => {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end("boom");
+    });
+    try {
+      const out = await resolveVerdicts(
+        { settings: { ...baseSettings }, resolveProvider: () => fakeProvider(fake.url) },
+        protoScan(),
+        [],
+        {},
+      );
+      assertOnlyOwnUnavailableErrors(out);
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
+test("resolveVerdicts：原型链工具 ID 在请求进行中外部 abort 时返回自有 unavailable/error 而非继承函数", async () => {
+  let receivedAt = 0;
+  const slow = await startFakeServer((_req, res) => {
+    receivedAt = Date.now();
+    setTimeout(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(anthropicTextResponse('{"verdicts":{}}'));
+      }
+    }, 2000);
+  });
+  try {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 80);
+    const out = await resolveVerdicts(
+      { settings: { ...baseSettings }, resolveProvider: () => fakeProvider(slow.url) },
+      protoScan(),
+      [],
+      {},
+      ac.signal,
+    );
+    clearTimeout(timer);
+    assert.ok(receivedAt > 0);
+    assertOnlyOwnUnavailableErrors(out);
+  } finally {
+    await slow.close();
+  }
+});
