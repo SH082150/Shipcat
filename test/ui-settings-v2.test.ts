@@ -14,7 +14,14 @@ import type {
   SettingsSection,
   SettingsTheme,
 } from "../ui/renderer/settings/settings.ts";
-import type { AutoModeSettingsDto, ProviderSummary } from "../ui/shared/ipc.ts";
+import { collectAutoModeModelCandidates } from "../lab/automode/settings-panel.ts";
+import type {
+  AutoModeSettingsDto,
+  ProfileDetail,
+  ProfileMode,
+  ProfileSummary,
+  ProviderSummary,
+} from "../ui/shared/ipc.ts";
 
 
 type Init = Record<string, unknown>;
@@ -1055,4 +1062,126 @@ test("实验功能分区：空参数开启拦截与保存失败/reject 回滚控
   } finally {
     modal.cleanup();
   }
+});
+
+test("实验功能分区：pending 保存期间连续修改控件时合并最新草稿且不被乱序旧响应覆盖", async () => {
+  type SaveResult = { ok: boolean; value?: AutoModeSettingsDto; error?: string };
+  const requests: {
+    dto: AutoModeSettingsDto;
+    done: boolean;
+    resolve: (value: SaveResult) => void;
+  }[] = [];
+  const modal = mount({
+    section: "experimental",
+    autoMode: { enabled: false, providerId: "prov-a", model: "old-model", timeoutMs: 30_000 },
+    autoModeProviders: AUTO_PROVIDERS,
+    autoModeModelCandidates: AUTO_CANDIDATES,
+    onSaveAutoMode: (settings) =>
+      new Promise<SaveResult>((resolve) => {
+        const entry = {
+          dto: { ...settings },
+          done: false,
+          resolve: (value: SaveResult) => {
+            entry.done = true;
+            resolve(value);
+          },
+        };
+        requests.push(entry);
+      }),
+  });
+  try {
+    const root = modal.root;
+    const provider = byRole(root, "auto-mode-provider");
+    const model = byRole(root, "auto-mode-model");
+    const timeout = byRole(root, "auto-mode-timeout");
+
+    provider.value = "prov-b";
+    provider.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]?.dto.providerId, "prov-b");
+
+    model.value = "new-model";
+    model.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    timeout.value = "45000";
+    timeout.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+
+    for (let guard = 0; guard < 20; guard += 1) {
+      const open = requests.filter((r) => !r.done);
+      if (open.length === 0) {
+        await flushFocus();
+        if (requests.every((r) => r.done)) break;
+        continue;
+      }
+      for (const req of [...open].reverse()) req.resolve({ ok: true, value: req.dto });
+      await flushFocus();
+    }
+
+    const expectedLatest: AutoModeSettingsDto = {
+      enabled: false,
+      providerId: "prov-b",
+      model: "new-model",
+      timeoutMs: 45_000,
+    };
+    assert.ok(requests.length >= 2, "后续修改应在首次保存后产生新的持久化调用");
+    assert.deepEqual(requests.at(-1)?.dto, expectedLatest, "最后一次持久化调用必须是合并后的最新完整 DTO");
+    assert.equal(provider.value, "prov-b", "面板供应商不得被旧响应回写");
+    assert.equal(model.value, "new-model", "面板模型不得被旧响应回写");
+    assert.equal(timeout.value, "45000", "面板超时不被旧响应回写");
+    assert.equal(byRole(root, "auto-mode-error").hidden, true);
+  } finally {
+    modal.cleanup();
+  }
+});
+
+test("collectAutoModeModelCandidates 为 __proto__ 生成普通对象的自有可枚举键并保留纯函数筛选规则", async () => {
+  const summary = (id: string, mode: ProfileMode = "standard"): ProfileSummary => ({
+    id,
+    name: `档案 ${id}`,
+    mode,
+    applied: false,
+    modelCount: 1,
+  });
+  const profiles: readonly ProfileSummary[] = [
+    summary("p-normal"),
+    summary("p-ro", "readOnly"),
+    summary("p-broken"),
+  ];
+  const loadedIds: string[] = [];
+  const loadDetail = async (id: string): Promise<ProfileDetail> => {
+    loadedIds.push(id);
+    if (id === "p-broken") throw new Error("broken profile");
+    return {
+      ...summary(id),
+      models: id === "p-normal"
+        ? [
+            { name: "alias-1", provider: "__proto__", upstreamModel: "  upstream-proto  " },
+            { name: "alias-fallback", provider: "__proto__", upstreamModel: "   " },
+            { name: "other-name", provider: "__proto__", upstreamModel: "upstream-proto" },
+            { name: "zeta", provider: "prov-a", upstreamModel: " " },
+            { name: "alpha", provider: "prov-a", upstreamModel: " alpha " },
+            { name: "dup", provider: "prov-a", upstreamModel: "alpha" },
+            { name: "no-provider" },
+            { name: "blank-provider", provider: "   " },
+          ]
+        : [{ name: "should-not-load", provider: "prov-a" }],
+    };
+  };
+
+  const result = await collectAutoModeModelCandidates(profiles, loadDetail);
+  assert.deepEqual(loadedIds, ["p-normal", "p-broken"], "readOnly 档案不读取详情，读取失败档案跳过");
+  assert.equal(Object.getPrototypeOf(result), Object.prototype, "返回普通对象且原型未被候选数组改写");
+  assert.equal(Object.hasOwn(result, "__proto__"), true);
+  assert.deepEqual(Object.keys(result).sort(), ["__proto__", "prov-a"]);
+  assert.deepEqual(result["__proto__"], ["alias-fallback", "upstream-proto"]);
+  assert.deepEqual(result["prov-a"], ["alpha", "zeta"]);
+  assert.deepEqual(
+    result,
+    Object.fromEntries([
+      ["__proto__", ["alias-fallback", "upstream-proto"]],
+      ["prov-a", ["alpha", "zeta"]],
+    ]),
+  );
 });

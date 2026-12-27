@@ -107,9 +107,7 @@ export async function collectAutoModeModelCandidates(
       if (candidate !== "") bucket.add(candidate);
     }
   }
-  const out: Record<string, string[]> = {};
-  for (const [providerId, values] of sets) out[providerId] = [...values].sort();
-  return out;
+  return Object.fromEntries([...sets].map(([providerId, values]) => [providerId, [...values].sort()]));
 }
 
 export function createAutoModeSettingsSection(
@@ -159,6 +157,10 @@ export function createAutoModeSettingsSection(
     model: "",
     timeoutMs: AUTO_MODE_PANEL_TIMEOUT_DEFAULT_MS,
   };
+  let committedState: AutoModeSettingsDto = { ...autoModeState };
+  let draftVersion = 0;
+  let lastSentVersion = -1;
+  let saveChain: Promise<void> = Promise.resolve();
 
   const errorEl = create("p", "ch-settings-error");
   errorEl.setAttribute("data-role", "auto-mode-error");
@@ -179,9 +181,11 @@ export function createAutoModeSettingsSection(
       showError(copy.needConfigError);
       return false;
     }
-    const previous = autoModeState.enabled;
-    const saved = await saveAutoMode({ ...autoModeState, enabled });
-    return saved ? enabled : previous;
+    autoModeState = { ...autoModeState, enabled };
+    draftVersion += 1;
+    syncControls();
+    await enqueueSave();
+    return autoModeState.enabled;
   });
   enabledRow.control.appendChild(switchControl.button);
 
@@ -254,40 +258,57 @@ export function createAutoModeSettingsSection(
     renderDatalist();
   }
 
-  async function saveAutoMode(next: AutoModeSettingsDto): Promise<boolean> {
+  function enqueueSave(): Promise<void> {
+    const run = saveChain.then(runOneSave);
+    saveChain = run.catch(() => {});
+    return run;
+  }
+
+  async function runOneSave(): Promise<void> {
+    if (draftVersion === lastSentVersion) return;
+    lastSentVersion = draftVersion;
+    const sentVersion = draftVersion;
+    const next: AutoModeSettingsDto = { ...autoModeState };
     if (options.onSaveAutoMode === undefined) {
-      autoModeState = next;
+      committedState = next;
       syncControls();
       clearError();
-      return true;
+      return;
     }
     try {
       const result = await options.onSaveAutoMode(next);
       if (!result.ok) {
-        showError(result.error ?? copy.saveError);
-        syncControls();
-        return false;
+        if (draftVersion === sentVersion) {
+          autoModeState = { ...committedState };
+          syncControls();
+          showError(result.error ?? copy.saveError);
+        }
+        return;
       }
-      autoModeState = result.value ?? next;
+      committedState = { ...(result.value ?? next) };
+      if (draftVersion === sentVersion) autoModeState = { ...committedState };
       syncControls();
       clearError();
-      return true;
     } catch {
-      showError(copy.saveError);
-      syncControls();
-      return false;
+      if (draftVersion === sentVersion) {
+        autoModeState = { ...committedState };
+        syncControls();
+        showError(copy.saveError);
+      }
     }
   }
 
   providerSelect.addEventListener("change", () => {
     const value = providerSelect.value;
-    const next: AutoModeSettingsDto = {
+    autoModeState = {
       ...autoModeState,
       providerId: value === "" ? null : value,
       ...(value === "" ? { enabled: false } : {}),
     };
+    draftVersion += 1;
     if (value === "") switchControl?.setChecked(false);
-    void saveAutoMode(next);
+    syncControls();
+    void enqueueSave();
   });
 
   modelInput.addEventListener("change", () => {
@@ -297,7 +318,10 @@ export function createAutoModeSettingsSection(
       modelInput.value = autoModeState.model;
       return;
     }
-    void saveAutoMode({ ...autoModeState, model: trimmed });
+    autoModeState = { ...autoModeState, model: trimmed };
+    draftVersion += 1;
+    syncControls();
+    void enqueueSave();
   });
 
   timeoutInput.addEventListener("change", () => {
@@ -307,7 +331,10 @@ export function createAutoModeSettingsSection(
       timeoutInput.value = String(autoModeState.timeoutMs);
       return;
     }
-    void saveAutoMode({ ...autoModeState, timeoutMs: raw });
+    autoModeState = { ...autoModeState, timeoutMs: raw };
+    draftVersion += 1;
+    syncControls();
+    void enqueueSave();
   });
 
   syncControls();
