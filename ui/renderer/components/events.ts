@@ -4,7 +4,7 @@
  * 侧栏齿轮、账户菜单里的设置/了解更多，以及页面里的设置入口，统一派发
  * window 上的 `open-settings` 自定义事件。detail 里同时带：
  * - section: 设置弹窗要打开的章节
- *   （general / privacy / system / client-info）
+ *   （general / privacy / usage / system / notifications / experimental / about / client-info）
  * - source: 触发位置，便于设置层决定焦点
  * - clientInfo: 本机用户名等最小客户端信息
  *
@@ -19,6 +19,7 @@ export const SETTINGS_SECTIONS = [
   "usage",
   "system",
   "notifications",
+  "experimental",
   "about",
   "client-info",
 ] as const;

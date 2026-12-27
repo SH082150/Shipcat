@@ -77,10 +77,11 @@ test("route: 详情页只允许 providers/profiles，解析与回写稳定", () 
   assert.equal(sameRoute(null, { page: "overview", detailId: null }), false);
 });
 
-test("settings: section 覆盖六个章节，未知值仍回落到 general", () => {
+test("settings: section 覆盖实验功能在内的全部章节，未知值仍回落到 general", () => {
+  assert.equal(normalizeSettingsSection("experimental"), "experimental");
   assert.deepEqual(
     [...SETTINGS_SECTIONS],
-    ["general", "privacy", "usage", "system", "notifications", "about", "client-info"],
+    ["general", "privacy", "usage", "system", "notifications", "experimental", "about", "client-info"],
   );
 
   for (const section of SETTINGS_SECTIONS) {
