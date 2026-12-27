@@ -18,7 +18,7 @@ import type { Readable } from "node:stream";
 import type { FilteredResponse } from "../6-route-back/index.ts";
 
 /** JSON 整流缓冲上限；超过后放弃改写，退回原始字节管道。 */
-const MAX_REWRITE_BYTES = 32 * 1024 * 1024;
+export const MAX_REWRITE_BYTES = 32 * 1024 * 1024;
 
 export interface ReplyOptions {
   /** 客户端请求里的路由别名；为空则不改写响应。 */
@@ -85,7 +85,7 @@ function rewriteEventBlock(block: Buffer, model: string): Buffer {
 }
 
 /** 找事件分隔符（\n\n 或 \r\n\r\n），返回块结束位置（含分隔符）。 */
-function eventBoundary(buffer: Buffer): { readonly end: number } | null {
+export function eventBoundary(buffer: Buffer): { readonly end: number } | null {
   const lf = buffer.indexOf("\n\n");
   const crlf = buffer.indexOf("\r\n\r\n");
   if (lf < 0 && crlf < 0) return null;
@@ -94,7 +94,7 @@ function eventBoundary(buffer: Buffer): { readonly end: number } | null {
 }
 
 /** 带背压的写：Desktop 读得慢就暂停上游。 */
-function writeBackpressured(stream: Readable, clientRes: ServerResponse, chunk: Buffer): void {
+export function writeBackpressured(stream: Readable, clientRes: ServerResponse, chunk: Buffer): void {
   if (clientRes.write(chunk)) return;
   stream.pause();
   clientRes.once("drain", () => stream.resume());
