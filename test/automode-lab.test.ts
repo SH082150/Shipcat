@@ -645,6 +645,49 @@ test("resolveVerdicts：原型链工具 ID 在预取消、provider 缺失、idIn
   });
 });
 
+test("__proto__ 工具截断：非流式非法 input 与流式非法 partial_json 保持普通原型与 truncated reason", async () => {
+  const nonStream = collectNonStreamToolUses({
+    content: [{ type: "tool_use", id: "__proto__", name: "Bash", input: "bad" }],
+  });
+  assert.deepEqual(Object.keys(nonStream.preVerdicts), ["__proto__"]);
+  assert.equal(Object.getPrototypeOf(nonStream.preVerdicts), Object.prototype);
+  assert.equal(Object.hasOwn(nonStream.preVerdicts, "__proto__"), true);
+  assert.deepEqual(nonStream.preVerdicts["__proto__"], { type: "unavailable", reason: "truncated" });
+  const nonStreamOut = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => { throw new Error("should not be called"); } },
+    nonStream,
+    [],
+    {},
+  );
+  assert.equal(Object.getPrototypeOf(nonStreamOut), Object.prototype);
+  assert.equal(Object.hasOwn(nonStreamOut, "__proto__"), true);
+  assert.deepEqual(nonStreamOut["__proto__"], { type: "unavailable", reason: "truncated" });
+  const nonStreamVerdict = nonStreamOut["__proto__"];
+  assert.ok(nonStreamVerdict && nonStreamVerdict.type === "unavailable");
+  assert.equal(nonStreamVerdict.reason, "truncated");
+
+  const tracker = new ToolUseStreamTracker();
+  tracker.observe({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "__proto__", name: "Bash", input: {} } });
+  tracker.observe({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"command":' } });
+  const stream = tracker.finish("tool_use");
+  assert.deepEqual(Object.keys(stream.preVerdicts), ["__proto__"]);
+  assert.equal(Object.getPrototypeOf(stream.preVerdicts), Object.prototype);
+  assert.equal(Object.hasOwn(stream.preVerdicts, "__proto__"), true);
+  assert.deepEqual(stream.preVerdicts["__proto__"], { type: "unavailable", reason: "truncated" });
+  const streamOut = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => { throw new Error("should not be called"); } },
+    stream,
+    [],
+    {},
+  );
+  assert.equal(Object.getPrototypeOf(streamOut), Object.prototype);
+  assert.equal(Object.hasOwn(streamOut, "__proto__"), true);
+  assert.deepEqual(streamOut["__proto__"], { type: "unavailable", reason: "truncated" });
+  const streamVerdict = streamOut["__proto__"];
+  assert.ok(streamVerdict && streamVerdict.type === "unavailable");
+  assert.equal(streamVerdict.reason, "truncated");
+});
+
 test("resolveVerdicts：原型链工具 ID 在请求进行中外部 abort 时返回自有 unavailable/error 而非继承函数", async () => {
   let receivedAt = 0;
   const slow = await startFakeServer((_req, res) => {

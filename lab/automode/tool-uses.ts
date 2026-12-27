@@ -44,7 +44,7 @@ export function collectNonStreamToolUses(parsed: unknown): ToolUseScanResult {
     ids.push(id);
     const resolved = resolveCandidateInput(block.input, null);
     if (!resolved.ok || (stopReason === "max_tokens" && index === content.length - 1)) {
-      preVerdicts[id] = TRUNCATED_VERDICT;
+      Object.defineProperty(preVerdicts, id, { value: TRUNCATED_VERDICT, enumerable: true, writable: true, configurable: true });
       continue;
     }
     evaluable.push({ id, name: typeof block.name === "string" ? block.name : "", input: resolved.input });
@@ -108,7 +108,7 @@ export class ToolUseStreamTracker {
       const partial = item.partialJson.length > 0 ? item.partialJson : null;
       const resolved = resolveCandidateInput(item.startInput, partial);
       if (!resolved.ok || (stopReason === "max_tokens" && item.index === this.lastBlockIndex)) {
-        preVerdicts[item.id] = TRUNCATED_VERDICT;
+        Object.defineProperty(preVerdicts, item.id, { value: TRUNCATED_VERDICT, enumerable: true, writable: true, configurable: true });
         continue;
       }
       evaluable.push({ id: item.id, name: item.name, input: resolved.input });
