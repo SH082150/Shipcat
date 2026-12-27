@@ -40,6 +40,7 @@ import {
 } from "./components/mascot.ts";
 import type { GreetingWeather } from "./greeting.ts";
 import {
+  autoModeApi,
   gatewayApi,
   limitProfilesApi,
   overviewApi,
@@ -52,6 +53,7 @@ import {
 import { createSyncModal } from "./sync/sync-modal.ts";
 import type { SyncDecisions, SyncPlan } from "../../core/sync/index.ts";
 import type {
+  AutoModeSettingsDto,
   ModelEntry as ModelEntryDto,
   ModelInput,
   ProfileDetail as ProfileDetailDto,
@@ -116,6 +118,7 @@ import type { TokenLimitSettingsDto, UsageViewDto, UsageViewQuery } from "../sha
 import type { PageContext } from "./pages/types.ts";
 
 import { createSettingsModal } from "./settings/settings.ts";
+import { collectAutoModeModelCandidates } from "../../lab/automode/settings-panel.ts";
 import type { SettingsTheme, UsageSourceOption } from "./settings/settings.ts";
 
 interface ClaudeHarborBridge {
@@ -2080,6 +2083,28 @@ async function openSettings(detail: OpenSettingsDetail): Promise<void> {
     tokenLimitSettings = undefined;
   }
 
+  let autoModeSettings: AutoModeSettingsDto | undefined;
+  try {
+    autoModeSettings = await autoModeApi.get();
+  } catch {
+    autoModeSettings = undefined;
+  }
+  let autoModeProviders: readonly ProviderSummary[] | undefined;
+  try {
+    autoModeProviders = await providersApi.list();
+  } catch {
+    autoModeProviders = undefined;
+  }
+  let autoModeModelCandidates: Record<string, string[]> | undefined;
+  try {
+    autoModeModelCandidates = await collectAutoModeModelCandidates(
+      await profilesApi.list(),
+      (id) => profilesApi.get(id),
+    );
+  } catch {
+    autoModeModelCandidates = undefined;
+  }
+
   const overlay = createSettingsModal({
     language,
     usageSources,
@@ -2089,6 +2114,17 @@ async function openSettings(detail: OpenSettingsDetail): Promise<void> {
     onSaveTokenLimit: async (settings) => {
       try {
         const value = await tokenLimitApi.save(settings);
+        return { ok: true, value };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : language === "zh" ? "保存失败。" : "Could not save." };
+      }
+    },
+    autoMode: autoModeSettings,
+    autoModeProviders,
+    autoModeModelCandidates,
+    onSaveAutoMode: async (settings) => {
+      try {
+        const value = await autoModeApi.save(settings);
         return { ok: true, value };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : language === "zh" ? "保存失败。" : "Could not save." };
