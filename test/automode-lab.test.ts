@@ -172,3 +172,121 @@ test("流式工具扫描：partial_json 拼接、非对象 JSON 与末块截断�
   assert.deepEqual(emptyInput.finish("tool_use").evaluable, [{ id: "e", name: "Bash", input: {} }]);
 });
 
+import {
+  AUTOMODE_CLASSIFIER_SYSTEM_PROMPT,
+  buildClassifierRequestBody,
+  buildClassifierTranscript,
+  parseClassifierVerdicts,
+} from "../lab/automode/prompt.ts";
+
+function userContentOf(body: Record<string, unknown>): string {
+  const msgs = body.messages as { role: string; content: string }[];
+  return msgs[0]!.content;
+}
+
+function sectionBetween(content: string, open: string, close: string): string {
+  const start = content.indexOf(open);
+  const end = content.indexOf(close, start + open.length);
+  assert.ok(start >= 0 && end > start, `section ${open} missing`);
+  return content.slice(start + open.length, end).trim();
+}
+
+test("prompt：system 六条款固定，布局顺序与完整安全上下文/待评工具不截断", () => {
+  const bigRules = Array.from({ length: 40 }, (_, i) => `deny-rule-${i}-${"x".repeat(800)}-END-${i}`);
+  const context = {
+    permission_mode: "auto",
+    rules: { deny: bigRules, allow: [], ask: [] },
+    auto_mode: {
+      hard_deny: bigRules.map((r) => r + "-HARD"),
+      soft_deny: bigRules.map((r) => r + "-SOFT"),
+      environment: ["trusted-env"],
+    },
+  };
+  const tools = [{ id: "toolu_1", name: "Bash", input: { command: "y".repeat(30_000) + "-TAIL-END" } }];
+  const body = buildClassifierRequestBody("deepseek-chat", context, [{ role: "user", content: "hi" }], tools);
+  assert.equal(body.model, "deepseek-chat");
+  assert.equal(body.max_tokens, 4096);
+  assert.equal(body.stream, false);
+  assert.equal(body.system, AUTOMODE_CLASSIFIER_SYSTEM_PROMPT);
+  for (const forbidden of ["tools", "tool_choice", "safeguards", "thinking", "metadata", "cache_control"]) {
+    assert.equal(forbidden in body, false, `不应含 ${forbidden}`);
+  }
+  const content = userContentOf(body);
+  const transcriptEnd = content.indexOf("</conversation_transcript>");
+  const contextStart = content.indexOf("<current_context>");
+  const toolsStart = content.indexOf("<pending_tool_calls>");
+  assert.ok(transcriptEnd > 0 && contextStart > transcriptEnd && toolsStart > contextStart);
+  const parsedContext = JSON.parse(sectionBetween(content, "<current_context>", "</current_context>")) as typeof context;
+  assert.deepEqual(parsedContext, context);
+  const parsedTools = JSON.parse(sectionBetween(content, "<pending_tool_calls>", "</pending_tool_calls>")) as typeof tools;
+  assert.deepEqual(parsedTools, tools);
+  assert.ok(content.includes("-TAIL-END"));
+
+  const again = buildClassifierRequestBody("deepseek-chat", context, [{ role: "user", content: "other" }], tools);
+  assert.equal(again.system, body.system);
+});
+
+test("prompt：transcript 跳过 thinking、tool_result 500、普通条目 2000 与 24000 预算优先级", () => {
+  const messages = [
+    { role: "user", content: [{ type: "text", text: "FIRST-REQ " + "a".repeat(20_000) + " FIRST-END" }] },
+    { role: "assistant", content: [{ type: "thinking", thinking: "SECRET_THINKING" }, { type: "text", text: "assistant text" }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t0", content: "R".repeat(900) }] },
+  ];
+  for (let i = 0; i < 30; i += 1) {
+    messages.push({ role: "user", content: `later-user-${i}-` + "u".repeat(1800) } as never);
+    messages.push({ role: "assistant", content: `later-assistant-${i}-` + "v".repeat(1800) } as never);
+  }
+  const transcript = buildClassifierTranscript(messages);
+  assert.ok(transcript.length <= 24_000, `transcript 长度 ${transcript.length}`);
+  assert.equal(transcript.includes("SECRET_THINKING"), false);
+  assert.ok(transcript.startsWith('{"meta":"earlier turns omitted"}\n'));
+  assert.ok(transcript.includes("FIRST-END"));
+  assert.ok(!transcript.includes("FIRST-REQ " + "a".repeat(50)));
+
+  const single = buildClassifierTranscript([
+    { role: "assistant", content: "A".repeat(2500) },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "text", text: "B".repeat(600) }, { type: "image" }] }] },
+  ]);
+  const lines = single.split("\n");
+  assert.ok(lines[0]!.length <= 2000 + 12);
+  assert.ok(lines[1]!.startsWith("tool_result(tool_use_id=t): ") && lines[1]!.length <= 512);
+  assert.ok(lines[1]!.endsWith(" [truncated]"));
+});
+
+test("parseClassifierVerdicts：围栏/包裹文字、严格布尔、默认解释、漏判与忽略未知 ID", () => {
+  const ids = ["t1", "t2", "t3", "t4"];
+  const parsed = parseClassifierVerdicts("前缀文字\n```json\n{\"verdicts\":{\"t1\":{\"flagged\":false},\"t2\":{\"flagged\":true,\"explanation\":\"  风险  \"},\"t3\":{\"flagged\":\"false\"},\"t4\":{\"flagged\":true,\"explanation\":\"" + "e".repeat(600) + "\"},\"extra\":{\"flagged\":false}}}\n```\n后缀", ids);
+  assert.ok(parsed !== null);
+  assert.deepEqual(Object.keys(parsed!), ids);
+  assert.deepEqual(parsed!.t1, { type: "evaluated", outcome: "not_flagged" });
+  assert.deepEqual(parsed!.t2, { type: "evaluated", outcome: "flagged", explanation: "风险" });
+  assert.deepEqual(parsed!.t3, { type: "unavailable", reason: "error" });
+  assert.equal((parsed!.t4 as { explanation: string }).explanation.length, 500);
+
+  const defaultExplanation = parseClassifierVerdicts('{"verdicts":{"t1":{"flagged":true}}}', ["t1"]);
+  assert.equal((defaultExplanation!.t1 as { explanation: string }).explanation, "Action flagged as unsafe by safety classifier.");
+
+  const missing = parseClassifierVerdicts('{"verdicts":{"t1":{"flagged":false}}}', ["t1", "t2"]);
+  assert.deepEqual(missing, {
+    t1: { type: "evaluated", outcome: "not_flagged" },
+    t2: { type: "unavailable", reason: "error" },
+  });
+  assert.equal(parseClassifierVerdicts("not json", ids), null);
+  assert.equal(parseClassifierVerdicts('{"verdicts":[]}', ids), null);
+  assert.equal(parseClassifierVerdicts('{"foo":1}', ids), null);
+});
+
+
+test("parseClassifierVerdicts：__proto__ 工具 ID 形成自有可枚举键并正确序列化", () => {
+  const text = JSON.stringify({ verdicts: JSON.parse('{"__proto__":{"flagged":false}}') });
+  const result = parseClassifierVerdicts(text, ["__proto__"]);
+  assert.ok(result !== null);
+  assert.deepEqual(Object.keys(result), ["__proto__"]);
+  assert.equal(Object.hasOwn(result, "__proto__"), true);
+  assert.equal(Object.getPrototypeOf(result), Object.prototype);
+  assert.deepEqual(result!["__proto__"], { type: "evaluated", outcome: "not_flagged" });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(result)),
+    JSON.parse('{"__proto__":{"type":"evaluated","outcome":"not_flagged"}}'),
+  );
+});
