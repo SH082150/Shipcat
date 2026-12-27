@@ -18,10 +18,14 @@ import { authenticate } from "../2-auth/index.ts";
 import { buildRoutes, planUpstream, type MessagesEndpoint } from "../3-route-out/index.ts";
 import { sendUpstream } from "../4-send/index.ts";
 import { receiveUpstream } from "../5-receive-upstream/index.ts";
+import { filterResponseHeaders } from "../6-route-back/index.ts";
+import type { GatewayHooks, GatewayInterception } from "../hooks.ts";
 import { modelsResponse } from "../models/index.ts";
 import { handleHello } from "../probe/index.ts";
 import { GatewayError, sendError } from "../errors/index.ts";
 import type { AdvancedModelEntry, Provider } from "../../types.ts";
+
+export type { GatewayHooks, GatewayInterceptInput, GatewayInterception } from "../hooks.ts";
 
 /** 启动配置：advanced sidecar 指定端口与密钥，entries 即路由表来源。 */
 export interface GatewayOptions {
@@ -37,6 +41,7 @@ export interface GatewayOptions {
   readonly customHeaders?: Record<string, string>;
   /** 监听地址，默认 127.0.0.1（回环 only，不暴露局域网）。 */
   readonly host?: string;
+  readonly hooks?: GatewayHooks;
 }
 
 /** 网关句柄：close() 销毁在途连接并停止监听。 */
@@ -111,7 +116,32 @@ async function dispatch(
       return;
     }
     const endpoint = path as MessagesEndpoint;
-    const plan = planUpstream(routes, { body: received.raw }, req.headers, endpoint, url.search, opts.customHeaders);
+    const clientAbort = new AbortController();
+    res.once("close", () => {
+      if (!res.writableEnded) clientAbort.abort();
+    });
+    let interception: GatewayInterception | null = null;
+    if (opts.hooks?.interceptRequest !== undefined) {
+      try {
+        interception = opts.hooks.interceptRequest({
+          endpoint,
+          search: url.search,
+          headers: req.headers,
+          rawBody: received.raw,
+          signal: clientAbort.signal,
+        });
+      } catch {
+        interception = null;
+      }
+    }
+    const plan = planUpstream(
+      routes,
+      { body: interception?.body ?? received.raw },
+      interception?.headers ?? req.headers,
+      endpoint,
+      url.search,
+      opts.customHeaders,
+    );
     const handle = sendUpstream(plan, {
       // Desktop 中途断开 → 立即掐断上游，防白烧 token。
       onClientGone: (abort) => {
@@ -119,6 +149,27 @@ async function dispatch(
       },
     });
     const upstream = await handle.response;
+    if (res.writableEnded || res.destroyed) {
+      upstream.stream.destroy();
+      return;
+    }
+    if (interception !== null) {
+      try {
+        interception.handleUpstream(
+          {
+            status: upstream.status,
+            filteredHeaders: filterResponseHeaders(upstream.headers),
+            upstreamStream: upstream.stream,
+          },
+          res,
+          plan.requestModel,
+        );
+      } catch {
+        upstream.stream.destroy();
+        if (!res.writableEnded && !res.destroyed) res.destroy();
+      }
+      return;
+    }
     receiveUpstream(
       { statusCode: upstream.status, headers: upstream.headers, stream: upstream.stream },
       res,

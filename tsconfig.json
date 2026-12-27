@@ -26,6 +26,7 @@
     "scripts/**/*.ts",
     "ui/renderer/**/*.ts",
     "ui/main/**/*.ts",
-    "ui/shared/**/*.ts"
+    "ui/shared/**/*.ts",
+    "lab/**/*.ts"
   ]
 }
