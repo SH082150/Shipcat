@@ -1418,3 +1418,75 @@ test("SSE 超时/分类器 500/上游提前断流/客户端中途取消均 fail-
     }
   });
 });
+
+test("SSE 尾帧未换行残余超 1 MiB 且上游不 end：在 upstream end 前断连并取消慢分类器", async (t) => {
+  let upstreamEndCalledByUs = false;
+  let upstreamClosedBeforeEnd = false;
+  let classifierArrivedAt = 0;
+  let classifierClosedEarlyAt = 0;
+  let upstreamRes: ServerResponse | undefined;
+  const fx = await startGatewayFixture(
+    { timeoutMs: 30_000 },
+    (_body, res) => {
+      upstreamRes = res;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(sseToolPrefix("pend_tool", '{"command":"ls"}'));
+      res.write(sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } }));
+      res.on("close", () => {
+        if (!res.writableEnded && !upstreamEndCalledByUs) upstreamClosedBeforeEnd = true;
+      });
+      const fallback = setTimeout(() => {
+        if (!res.destroyed && !res.writableEnded) {
+          upstreamEndCalledByUs = true;
+          res.end();
+        }
+      }, 300);
+      res.on("close", () => clearTimeout(fallback));
+    },
+    (_body, res) => {
+      classifierArrivedAt = Date.now();
+      res.on("close", () => {
+        if (!res.writableEnded) classifierClosedEarlyAt = Date.now();
+      });
+      setTimeout(() => {
+        if (upstreamRes && !upstreamRes.destroyed) {
+          upstreamRes.write(Buffer.alloc(1024 * 1024, 0x78));
+        }
+      }, 20).unref();
+    },
+  );
+  t.after(() => fx.close());
+  const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+  await delay(50);
+  assert.equal(r.status, 200);
+  assert.equal(r.complete, false);
+  assert.equal(r.raw.includes("safeguard_results"), false);
+  assert.ok(classifierArrivedAt > 0, "分类器已启动");
+  assert.equal(upstreamClosedBeforeEnd, true, "必须在 upstream end 之前因残余超限主动断连");
+  assert.ok(
+    classifierClosedEarlyAt > classifierArrivedAt && classifierClosedEarlyAt - classifierArrivedAt < 2000,
+    `分类器连接应被取消：${classifierClosedEarlyAt - classifierArrivedAt}`,
+  );
+});
+
+test("SSE 尾帧精确 1 MiB（含未换行残余）正常结束并注入", async (t) => {
+  const deltaRaw = sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } });
+  const remainderLen = 1024 * 1024 - Buffer.byteLength(deltaRaw);
+  const fx = await startGatewayFixture(
+    {},
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(sseToolPrefix("exact_1m", '{"command":"ls"}') + deltaRaw + "x".repeat(remainderLen));
+    },
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(anthropicTextResponse('{"verdicts":{"exact_1m":{"flagged":false}}}'));
+    },
+  );
+  t.after(() => fx.close());
+  const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+  assert.equal(r.complete, true);
+  assert.equal((r.raw.match(/safeguard_results/g) ?? []).length, 1);
+  assert.ok(r.raw.includes('"outcome":"not_flagged"'));
+  assert.ok(r.raw.endsWith("x".repeat(remainderLen)));
+});

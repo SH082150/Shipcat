@@ -289,6 +289,11 @@ export function replyAutomodeEventStream(
       }
       boundary = eventBoundary(pendingInput);
     }
+    if (holding && heldBytes + pendingInput.length > MAX_HELD_TAIL_BYTES) {
+      holdOverflow = true;
+      console.warn("[gateway][automode] SSE 尾帧暂存超过上限");
+      abortStreamProtocol();
+    }
   });
 
   stream.on("end", () => {
