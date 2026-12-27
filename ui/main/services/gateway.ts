@@ -1,14 +1,30 @@
 import * as core from "../../../core/index.ts";
+import { loadSettings } from "../../../core/settings/index.ts";
 import type { AdvancedModelEntry, Provider } from "../../../core/types.ts";
+import type { GatewayHooks } from "../../../core/gateway/hooks.ts";
+import { createAutoModeHooks } from "../../../lab/automode/index.ts";
+import type { CreateAutoModeHooksConfig } from "../../../lab/automode/index.ts";
 import type { GatewayStatus } from "../../shared/ipc.ts";
 import { ServiceError } from "./errors.ts";
 
 type Handle = { readonly port: number; reload(): void; close(): Promise<void> };
 
+export interface GatewayServiceDeps {
+  readonly startGateway?: typeof core.gateway.startGateway;
+  readonly createHooks?: (config: CreateAutoModeHooksConfig) => GatewayHooks;
+  readonly checkGate?: typeof core.check.gate;
+}
+
 export class GatewayService {
   private handle: Handle | null = null;
   private state: GatewayStatus = { running: false };
   private readonly listeners = new Set<(status: GatewayStatus) => void>();
+
+  private readonly deps: GatewayServiceDeps;
+
+  constructor(deps: GatewayServiceDeps = {}) {
+    this.deps = deps;
+  }
 
   onStatus(listener: (status: GatewayStatus) => void): () => void {
     this.listeners.add(listener);
@@ -33,7 +49,7 @@ export class GatewayService {
       throw new ServiceError("CONFLICT", "只有「网关路由」模式的档案才能开启本地网关。");
     }
 
-    const gate = core.check.gate(profileIdOrName, io);
+    const gate = (this.deps.checkGate ?? core.check.gate)(profileIdOrName, io);
     if (!gate.ok) {
       throw new ServiceError(
         "GATE_FAILED",
@@ -53,11 +69,16 @@ export class GatewayService {
 
     try {
       const customHeaders = core.claudeBlock.readCustomHeaders(profile.claude);
-      const handle = await core.gateway.startGateway({
+      const autoModeSettings = home === undefined ? loadSettings().autoMode : loadSettings(home).autoMode;
+      const createHooks = this.deps.createHooks ?? createAutoModeHooks;
+      const hooks = createHooks({ settings: autoModeSettings, resolveProvider });
+      const startGateway = this.deps.startGateway ?? core.gateway.startGateway;
+      const handle = await startGateway({
         port: profile.port,
         token: profile.gatewayToken,
         entries,
         resolveProvider,
+        hooks,
         ...(customHeaders === undefined ? {} : { customHeaders }),
       });
       this.handle = handle as Handle;

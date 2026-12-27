@@ -13,12 +13,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { format } from "node:util";
 import type { TestContext } from "node:test";
+import type { AddressInfo } from "node:net";
 
 import type { AdvancedModelEntry, Provider } from "../core/types.ts";
 import { add as addProvider } from "../core/archive/providers/index.ts";
 import { create as createProfile } from "../core/archive/profiles/index.ts";
 import { claudePaths } from "../core/archive/paths/index.ts";
 import { runGatewayRun } from "../scripts/gateway-run.ts";
+import { loadSettings, saveSettings } from "../core/settings/index.ts";
+import type { GatewayHooks } from "../core/gateway/hooks.ts";
 
 // ---------- Windows 上 node 测试运行器的已知缺陷规避 ----------
 //
@@ -44,6 +47,7 @@ type StartGatewayFn = (opts: {
   readonly entries: readonly AdvancedModelEntry[];
   readonly resolveProvider: (providerId: string) => Provider | undefined;
   readonly customHeaders?: Record<string, string>;
+  readonly hooks?: GatewayHooks;
 }) => Promise<{ readonly port: number; reload(): unknown; close(): unknown }>;
 
   /** core/gateway/0-server 未导出 startGateway 时为 undefined。 */
@@ -985,4 +989,74 @@ test("gateway-run：advanced 而 core 缺 gateway 命名空间 → 中文提示�
     { home },
   );
   assert.equal(await runGatewayRun(["adv"], { home }), 0);
+});
+
+
+test("gateway-run：启动时快照注入 autoMode hooks，未重启不随磁盘变更，重启后生效", async (t) => {
+  const blocker = createServer((_req, res) => { res.end(); });
+  await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => blocker.close(() => resolve())));
+  const occupiedPort = (blocker.address() as AddressInfo).port;
+  const home = mkdtempSync(join(tmpdir(), "harbor-gwrun-hooks-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const provider = addProvider(
+    {
+      name: "p-auto",
+      inferenceGatewayBaseUrl: "https://example.com/anthropic",
+      inferenceGatewayApiKey: "sk-x",
+      inferenceGatewayAuthScheme: "x-api-key",
+    },
+    { home },
+  );
+  const profile = createProfile(
+    {
+      name: "adv-auto-hooks",
+      mode: "advanced",
+      port: occupiedPort,
+      gatewayToken: "tok",
+      inferenceModels: [{ name: "claude-sonnet-main", provider: provider.id, upstreamModel: "deepseek-chat" }],
+    },
+    { home },
+  );
+  saveSettings({
+    ...loadSettings(home),
+    autoMode: { enabled: true, providerId: provider.id, model: "deepseek-classifier", timeoutMs: 12345 },
+  }, home);
+
+  const captured: Array<{ readonly hooks?: GatewayHooks }> = [];
+  const fakeStart: StartGatewayFn = async (opts) => {
+    captured.push(opts);
+    return { port: occupiedPort, reload() {}, close() {} };
+  };
+  const hookInput = {
+    endpoint: "/v1/messages" as const,
+    search: "",
+    headers: { "anthropic-beta": "dangerous-tool-use-2026-09-03" },
+    rawBody: Buffer.from(JSON.stringify({
+      model: "claude-sonnet-main",
+      messages: [{ role: "user", content: "hi" }],
+      safeguards: [{ type: "dangerous_tool_use", classifier_context: { rules: { deny: [] } } }],
+    }), "utf8"),
+    signal: new AbortController().signal,
+  };
+
+  const code = await runGatewayRun([profile.id], {
+    home,
+    startGateway: fakeStart,
+    waitForShutdown: async () => {},
+  });
+  assert.equal(code, 0);
+  const hooks1 = captured[0]?.hooks;
+  assert.equal(typeof hooks1?.interceptRequest, "function");
+  const first = hooks1!.interceptRequest!(hookInput);
+  assert.ok(first !== null);
+  assert.equal("safeguards" in JSON.parse(first!.body.toString("utf8")), false);
+
+  saveSettings({ ...loadSettings(home), autoMode: { ...loadSettings(home).autoMode, enabled: false } }, home);
+  assert.ok(hooks1!.interceptRequest!(hookInput) !== null, "旧 hooks 仍使用启动期快照");
+
+  await runGatewayRun([profile.id], { home, startGateway: fakeStart, waitForShutdown: async () => {} });
+  const hooks2 = captured[1]?.hooks;
+  assert.ok(hooks2?.interceptRequest !== undefined);
+  assert.equal(hooks2.interceptRequest(hookInput), null, "重启读取关闭态快照后不再拦截");
 });
