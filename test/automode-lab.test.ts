@@ -290,3 +290,386 @@ test("parseClassifierVerdicts：__proto__ 工具 ID 形成自有可枚举键并�
     JSON.parse('{"__proto__":{"type":"evaluated","outcome":"not_flagged"}}'),
   );
 });
+import http from "node:http";
+import type { Server, ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Provider } from "../core/types.ts";
+import {
+  classifyToolUses,
+  resolveVerdicts,
+} from "../lab/automode/classifier.ts";
+import type { PendingToolUse, ToolUseScanResult } from "../lab/automode/types.ts";
+
+interface FakeServerHandle {
+  readonly url: string;
+  readonly server: Server;
+  close(): Promise<void>;
+}
+
+async function startFakeServer(
+  handler: (req: http.IncomingMessage, res: ServerResponse, raw: Buffer) => void,
+): Promise<FakeServerHandle> {
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => handler(req, res, Buffer.concat(chunks)));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    server,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+function fakeProvider(baseUrl: string, overrides: Partial<Provider> = {}): Provider {
+  return {
+    version: 1,
+    inferenceGatewayBaseUrl: baseUrl,
+    inferenceGatewayApiKey: "sk-test-key",
+    inferenceGatewayAuthScheme: "x-api-key",
+    ...overrides,
+  };
+}
+
+function anthropicTextResponse(text: string, stopReason = "end_turn"): string {
+  return JSON.stringify({
+    id: "msg_cls",
+    type: "message",
+    role: "assistant",
+    model: "upstream-cls",
+    content: [{ type: "text", text }],
+    stop_reason: stopReason,
+    usage: { input_tokens: 10, output_tokens: 5 },
+  });
+}
+
+const twoTools: PendingToolUse[] = [
+  { id: "t1", name: "Bash", input: { command: "ls" } },
+  { id: "t2", name: "Bash", input: { command: "pwd" } },
+];
+
+test("classifyToolUses：直连 URL、headers 过滤、auth 方案与无 beta/safeguards/tools 请求体", async (t) => {
+  let seenUrl = "";
+  let seenHeaders: http.IncomingHttpHeaders = {};
+  let seenBody: Record<string, unknown> = {};
+  const fake = await startFakeServer((req, res, raw) => {
+    seenUrl = req.url ?? "";
+    seenHeaders = req.headers;
+    seenBody = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(anthropicTextResponse('{"verdicts":{"t1":{"flagged":false},"t2":{"flagged":true,"explanation":"危险"}}}'));
+  });
+  t.after(() => fake.close());
+
+  const provider = fakeProvider(`${fake.url}/anthropic/`, {
+    inferenceGatewayAuthScheme: "bearer",
+    inferenceGatewayHeaders: {
+      "X-Custom": "yes",
+      "anthropic-beta": "dangerous-tool-use-2026-09-03",
+      "content-type": "text/plain",
+      "authorization": "Bearer wrong",
+      "X-Session": "s={{sessionId}}",
+      "connection": "close",
+    },
+  });
+  const verdicts = await classifyToolUses(
+    { provider, model: "real-upstream-model", timeoutMs: 5000 },
+    { requestContext: { rules: { deny: ["x"] } }, messages: [{ role: "user", content: "hi" }], tools: twoTools },
+  );
+  assert.deepEqual(verdicts, {
+    t1: { type: "evaluated", outcome: "not_flagged" },
+    t2: { type: "evaluated", outcome: "flagged", explanation: "危险" },
+  });
+  assert.equal(seenUrl, "/anthropic/v1/messages");
+  assert.equal(seenHeaders.authorization, "Bearer sk-test-key");
+  assert.equal(seenHeaders["x-api-key"], undefined);
+  assert.equal(seenHeaders["anthropic-beta"], undefined);
+  assert.equal(seenHeaders["anthropic-version"], "2023-06-01");
+  assert.equal(seenHeaders["content-type"], "application/json");
+  assert.equal(seenHeaders["x-custom"], "yes");
+  assert.equal(seenHeaders["x-session"], undefined);
+  assert.equal(seenHeaders.connection, "keep-alive");
+  assert.equal(seenBody.model, "real-upstream-model");
+  assert.equal(seenBody.stream, false);
+  assert.equal(seenBody.max_tokens, 4096);
+  for (const k of ["tools", "tool_choice", "safeguards", "thinking", "cache_control"]) assert.equal(k in seenBody, false);
+});
+
+test("classifyToolUses：状态码/stop_reason/无效 JSON/超大响应映射与超时、外部取消", async (t) => {
+  await t.test("413 与 400 context length → input_too_long，refusal → refused，其它 → error", async () => {
+    const cases: Array<{ status: number; body: string; expected: string }> = [
+      { status: 413, body: "", expected: "input_too_long" },
+      { status: 400, body: '{"error":"Context length exceeded for model"}', expected: "input_too_long" },
+      { status: 400, body: '{"error":"input_too_long"}', expected: "input_too_long" },
+      { status: 422, body: '{"error":"Content Policy refusal"}', expected: "refused" },
+      { status: 400, body: '{"error":"safety refusal"}', expected: "refused" },
+      { status: 401, body: "unauthorized", expected: "error" },
+      { status: 429, body: "rate limit", expected: "error" },
+      { status: 500, body: "boom", expected: "error" },
+      { status: 200, body: anthropicTextResponse("x", "max_tokens"), expected: "error" },
+      { status: 200, body: anthropicTextResponse("not json"), expected: "error" },
+      { status: 200, body: "not-json", expected: "error" },
+      { status: 200, body: anthropicTextResponse("ok", "refusal"), expected: "refused" },
+    ];
+    for (const c of cases) {
+      const fake = await startFakeServer((_req, res) => {
+        res.writeHead(c.status, { "content-type": "application/json" });
+        res.end(c.body);
+      });
+      try {
+        const out = await classifyToolUses(
+          { provider: fakeProvider(fake.url), model: "m", timeoutMs: 2000 },
+          { requestContext: {}, messages: [], tools: twoTools },
+        );
+        assert.deepEqual(out.t1, { type: "unavailable", reason: c.expected }, `${c.status} ${c.body}`);
+        assert.deepEqual(out.t2, { type: "unavailable", reason: c.expected });
+      } finally {
+        await fake.close();
+      }
+    }
+  });
+
+  await t.test("部分漏 ID 只让缺失 ID unavailable；413 慢正文立即返回", async () => {
+    const fake = await startFakeServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(anthropicTextResponse('{"verdicts":{"t1":{"flagged":false},"extra":{"flagged":false}}}'));
+    });
+    try {
+      const out = await classifyToolUses(
+        { provider: fakeProvider(fake.url), model: "m", timeoutMs: 2000 },
+        { requestContext: {}, messages: [], tools: twoTools },
+      );
+      assert.deepEqual(out, {
+        t1: { type: "evaluated", outcome: "not_flagged" },
+        t2: { type: "unavailable", reason: "error" },
+      });
+    } finally {
+      await fake.close();
+    }
+
+    const slow413 = await startFakeServer((_req, res) => {
+      res.writeHead(413, { "content-type": "application/json" });
+      res.write("x".repeat(1024));
+    });
+    try {
+      const started = Date.now();
+      const out = await classifyToolUses(
+        { provider: fakeProvider(slow413.url), model: "m", timeoutMs: 3000 },
+        { requestContext: {}, messages: [], tools: twoTools },
+      );
+      assert.ok(Date.now() - started < 1000);
+      assert.equal(out.t1?.type === "unavailable" && out.t1.reason, "input_too_long");
+    } finally {
+      await slow413.close();
+    }
+  });
+
+  await t.test("响应体超过 4 MiB → error", async () => {
+    const fake = await startFakeServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write(Buffer.alloc(4 * 1024 * 1024));
+      res.end(Buffer.from('{"verdicts":{}}'));
+    });
+    try {
+      const out = await classifyToolUses(
+        { provider: fakeProvider(fake.url), model: "m", timeoutMs: 3000 },
+        { requestContext: {}, messages: [], tools: twoTools },
+      );
+      assert.deepEqual(out.t1, { type: "unavailable", reason: "error" });
+    } finally {
+      await fake.close();
+    }
+  });
+
+  await t.test("全程超时映射 timeout，外部 signal abort 返回 {} 且关闭分类器连接", async () => {
+    let classifierClosedAt = 0;
+    let arrivedAt = 0;
+    const slow = await startFakeServer((req, res) => {
+      arrivedAt = Date.now();
+      res.on("close", () => {
+        if (!res.writableEnded) classifierClosedAt = Date.now();
+      });
+      setTimeout(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(anthropicTextResponse('{"verdicts":{"t1":{"flagged":false},"t2":{"flagged":false}}}'));
+        }
+      }, 1500);
+    });
+    try {
+      const started = Date.now();
+      const timed = await classifyToolUses(
+        { provider: fakeProvider(slow.url), model: "m", timeoutMs: 500 },
+        { requestContext: {}, messages: [], tools: twoTools },
+      );
+      assert.ok(Date.now() - started < 1200);
+      assert.deepEqual(timed.t1, { type: "unavailable", reason: "timeout" });
+      assert.deepEqual(timed.t2, { type: "unavailable", reason: "timeout" });
+      await delay(50);
+      assert.ok(classifierClosedAt > arrivedAt && classifierClosedAt - arrivedAt < 1000);
+
+      classifierClosedAt = 0;
+      arrivedAt = 0;
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 60);
+      const aborted = await classifyToolUses(
+        { provider: fakeProvider(slow.url), model: "m", timeoutMs: 5000 },
+        { requestContext: {}, messages: [], tools: twoTools },
+        ac.signal,
+      );
+      assert.deepEqual(aborted, {});
+      await delay(80);
+      assert.ok(arrivedAt > 0 && classifierClosedAt > arrivedAt && classifierClosedAt - arrivedAt < 1000);
+    } finally {
+      await slow.close();
+    }
+  });
+});
+
+test("resolveVerdicts：空工具、preVerdicts、idInvalid、配置缺失与异常兜底顺序", async () => {
+  let httpCalls = 0;
+  const fake = await startFakeServer((_req, res) => {
+    httpCalls += 1;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(anthropicTextResponse('{"verdicts":{"ok":{"flagged":false},"pre":{"flagged":false}}}'));
+  });
+  try {
+    const deps = { settings: { ...baseSettings }, resolveProvider: () => fakeProvider(fake.url) };
+    assert.deepEqual(await resolveVerdicts(deps, { ids: [], idInvalid: false, evaluable: [], preVerdicts: {} }, [], {}), {});
+    assert.equal(httpCalls, 0);
+
+    const scan: ToolUseScanResult = {
+      ids: ["pre", "ok"],
+      idInvalid: false,
+      evaluable: [{ id: "ok", name: "Bash", input: {} }],
+      preVerdicts: { pre: { type: "unavailable", reason: "truncated" } },
+    };
+    const mixed = await resolveVerdicts(deps, scan, [], {});
+    assert.deepEqual(mixed, {
+      pre: { type: "unavailable", reason: "truncated" },
+      ok: { type: "evaluated", outcome: "not_flagged" },
+    });
+    assert.equal(httpCalls, 1);
+
+    httpCalls = 0;
+    const invalidId = await resolveVerdicts(deps, { ids: ["ok"], idInvalid: true, evaluable: [], preVerdicts: {} }, [], {});
+    assert.deepEqual(invalidId, { ok: { type: "unavailable", reason: "error" } });
+    assert.equal(httpCalls, 0);
+
+    for (const badDeps of [
+      { settings: { ...baseSettings, providerId: null }, resolveProvider: () => fakeProvider(fake.url) },
+      { settings: { ...baseSettings, model: "  " }, resolveProvider: () => fakeProvider(fake.url) },
+      { settings: { ...baseSettings }, resolveProvider: () => null },
+      { settings: { ...baseSettings }, resolveProvider: () => fakeProvider(fake.url, { inferenceGatewayApiKey: " " }) },
+      { settings: { ...baseSettings }, resolveProvider: () => { throw new Error("missing"); } },
+    ]) {
+      const out = await resolveVerdicts(badDeps, scan, [], {});
+      assert.equal(out.ok?.type === "unavailable" && out.ok.reason, "error");
+      assert.deepEqual(out.pre, { type: "unavailable", reason: "truncated" });
+    }
+    assert.equal(httpCalls, 0);
+  } finally {
+    await fake.close();
+  }
+});
+
+const protoIds = ["constructor", "toString", "__proto__"];
+
+function assertOnlyOwnUnavailableErrors(out: Record<string, unknown>): void {
+  assert.deepEqual(Object.keys(out).slice().sort(), protoIds.slice().sort());
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+  for (const id of protoIds) {
+    assert.equal(Object.hasOwn(out, id), true, `missing own key ${id}`);
+    const desc = Object.getOwnPropertyDescriptor(out, id);
+    assert.ok(desc && "value" in desc && desc.enumerable === true);
+    assert.deepEqual(desc.value, { type: "unavailable", reason: "error" });
+  }
+}
+
+function protoScan(): ToolUseScanResult {
+  return {
+    ids: [...protoIds],
+    idInvalid: false,
+    evaluable: protoIds.map((id) => ({ id, name: "Bash", input: {} })),
+    preVerdicts: {},
+  };
+}
+
+test("resolveVerdicts：原型链工具 ID 在预取消、provider 缺失、idInvalid 与 HTTP 失败下仅有合法自有 verdict", async (t) => {
+  const preAc = new AbortController();
+  preAc.abort();
+  const pre = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => { throw new Error("should not be called"); } },
+    protoScan(),
+    [],
+    {},
+    preAc.signal,
+  );
+  assertOnlyOwnUnavailableErrors(pre);
+
+  const missingProvider = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => null },
+    protoScan(),
+    [],
+    {},
+  );
+  assertOnlyOwnUnavailableErrors(missingProvider);
+
+  const invalidIds = await resolveVerdicts(
+    { settings: { ...baseSettings }, resolveProvider: () => null },
+    { ...protoScan(), idInvalid: true },
+    [],
+    {},
+  );
+  assertOnlyOwnUnavailableErrors(invalidIds);
+
+  await t.test("HTTP 500 失败映射", async () => {
+    const fake = await startFakeServer((_req, res) => {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end("boom");
+    });
+    try {
+      const out = await resolveVerdicts(
+        { settings: { ...baseSettings }, resolveProvider: () => fakeProvider(fake.url) },
+        protoScan(),
+        [],
+        {},
+      );
+      assertOnlyOwnUnavailableErrors(out);
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
+test("resolveVerdicts：原型链工具 ID 在请求进行中外部 abort 时返回自有 unavailable/error 而非继承函数", async () => {
+  let receivedAt = 0;
+  const slow = await startFakeServer((_req, res) => {
+    receivedAt = Date.now();
+    setTimeout(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(anthropicTextResponse('{"verdicts":{}}'));
+      }
+    }, 2000);
+  });
+  try {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 80);
+    const out = await resolveVerdicts(
+      { settings: { ...baseSettings }, resolveProvider: () => fakeProvider(slow.url) },
+      protoScan(),
+      [],
+      {},
+      ac.signal,
+    );
+    clearTimeout(timer);
+    assert.ok(receivedAt > 0);
+    assertOnlyOwnUnavailableErrors(out);
+  } finally {
+    await slow.close();
+  }
+});
