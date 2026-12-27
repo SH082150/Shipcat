@@ -129,7 +129,7 @@ test("等效计数：起点在未来或窗口已过期时回落到当前时刻",
   assert.deepEqual(
     equivalentDesktopTokenCounter(current, 100, NOW - 2 * HOUR, 5, NOW),
     { windowStartMs: NOW - 2 * HOUR, inputTokens: 100, outputTokens: 0 },
-    "Desktop 旧窗口过期，但供应商当前窗口仍有效",
+    "Desktop 旧窗口过期，但供应商 5h 窗口仍有效",
   );
   assert.deepEqual(
     equivalentDesktopTokenCounter(current, 100, NOW + HOUR, 5, NOW),

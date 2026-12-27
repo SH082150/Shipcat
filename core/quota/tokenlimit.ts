@@ -4,7 +4,8 @@
  * Desktop 不监听本地 configLibrary 文件，因此 maxTokens 固定不变；
  * 每次同步改写它每次查询都会重读的 __token_usage 计数：
  * - 所有水位：used = 固定上限 × 5h 已用百分比，Usage 始终显示真实比例；
- * - 对话中的接近警告由 Desktop 的 warningPercent 控制（本地环境不渲染）。
+ * - 窗口固定 5 小时：实测接近横幅（TokenLimitBanner）只在 5h 下渲染；
+ * - windowStartMs = 5h resetAt − 5h，使 Resets at 落在供应商重置时刻。
  * 查询失败或没有 5h 数据时返回 null（等同未配置）。
  */
 
@@ -13,7 +14,7 @@ import { remainingPercentOf } from "./remaining.ts";
 import type { QuotaQueryOutcome } from "./script/types.ts";
 
 /** 参与换算的窗口：只看 5 小时。 */
-const WINDOW_KEY = "5h" as const;
+const DESKTOP_WINDOW_KEY = "5h" as const;
 
 /** 写入档案透传块的三件套键名。 */
 export const TOKEN_LIMIT_KEYS = {
@@ -31,7 +32,7 @@ export interface TokenLimitSettings {
   readonly warningPercent: number;
   /** 应写入 Desktop __token_usage 的等效已用 token 总数。 */
   readonly usedTokens: number;
-  /** 供应商窗口起点；用于让 Resets at 对齐供应商重置时刻。 */
+  /** 供应商 5h 窗口起点；用于让 Resets at 对齐 5h 重置时刻。 */
   readonly windowStartMs?: number;
 }
 
@@ -51,7 +52,7 @@ export interface ComputeTokenLimitInput {
 /** 5 小时窗口的已用百分比（100 − 剩余）；查询失败或没有 5h 数据返回 null。 */
 export function fiveHourUsedPercent(outcome: QuotaQueryOutcome): number | null {
   if (!outcome.ok || outcome.result === undefined) return null;
-  const reading = outcome.result.windows?.[WINDOW_KEY];
+  const reading = outcome.result.windows?.[DESKTOP_WINDOW_KEY];
   if (reading === undefined) return null;
   const remaining = remainingPercentOf(reading);
   if (remaining === null) return null;
@@ -60,7 +61,7 @@ export function fiveHourUsedPercent(outcome: QuotaQueryOutcome): number | null {
 
 /**
  * 生成 Desktop 的等效计数。计数全部放在 inputTokens 中，Desktop 只按
- * input + output 计算限额；后续真实消耗会继续累加，下一次同步再校正。
+ * input + output 计算限额；后续真实消耗继续累加，下一次同步再校正。
  * 起点在未来或已过期时回落到当前时刻，符合 Desktop 的窗口重置行为。
  */
 export function equivalentDesktopTokenCounter(
@@ -85,11 +86,11 @@ export function equivalentDesktopTokenCounter(
 export function computeTokenLimit(input: ComputeTokenLimitInput): TokenLimitSettings | null {
   const usedPercent = fiveHourUsedPercent(input.outcome);
   if (usedPercent === null) return null;
-  const reading = input.outcome.result!.windows![WINDOW_KEY]!;
 
-  const period = QUOTA_WINDOW_PERIOD_MS[WINDOW_KEY];
+  const period = QUOTA_WINDOW_PERIOD_MS[DESKTOP_WINDOW_KEY];
   const windowHours = Math.round(period / 3_600_000);
-  const desiredStartMs = reading.resetAt === undefined ? undefined : reading.resetAt - period;
+  const fiveHour = input.outcome.result!.windows?.[DESKTOP_WINDOW_KEY];
+  const desiredStartMs = fiveHour?.resetAt === undefined ? undefined : fiveHour.resetAt - period;
   const aligned = desiredStartMs === undefined ? {} : { windowStartMs: desiredStartMs };
 
   return {
