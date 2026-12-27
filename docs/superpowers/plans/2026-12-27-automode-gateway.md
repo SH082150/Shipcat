@@ -5674,6 +5674,8 @@ Expected: 退出码 0 — `git commit` 成功生成新提交，末尾 `git statu
 
 本任务是手动联调与真实客户端协议验收门禁：设计 10.3 明确指出 `safeguard_results` 的 `status`/`tool_uses`/`unavailable` 内部嵌套字段未经 Anthropic 官方逐字段公开，最终以真实 Desktop 的 `/status` 与动作拦截表现作为放行判据。所有测试命令在隔离测试设备/测试 macOS 用户账户与临时目录中执行；本地桩只输出计数和布尔标志，绝不打印 `apiKey`、请求头全文、`safeguards` 正文、工具参数或会话内容。
 
+**非交互环境变量约定**：本任务所有 `bash` 命令块均可在非交互环境（stdin 关闭或重定向 `/dev/null`）中直接执行，**不包含任何 `read`/`select` 等等待 stdin 的命令，也不依赖上一个终端 shell 的局部变量**。每个命令块运行前，由用户或编排器在环境中显式设置所需的 `export` 变量（可用 `: "${VAR:?提示}"` 非空校验直接报错）：路径类变量 `DIAG_ZIP`、`TEST_DIR`、`TARGET_DIR`、`T_DIR`，端口类变量 `SHIPCAT_GW_PORT`、`KIMI_GW_PORT`，令牌变量 `SHIPCAT_GW_TOKEN`、`KIMI_GW_TOKEN`（网关本地 `gatewayToken`）。`gatewayToken` 只允许通过环境变量传递，**绝不 `echo`/`print` 回显、绝不写入任何文件、绝不写入命令参数回显到日志**。
+
 **Files:**
 - Create (临时文件，不提交): `/tmp/automode-acceptance-stub.mjs`、`/tmp/automode-test-body.json`、`/tmp/automode-curl-json.out`、`/tmp/automode-curl-sse.out`
 - Read (只读参考，不修改产品文件): `docs/superpowers/specs/2026-12-27-automode-gateway-design.md` 第 9.4、9.5 节
@@ -5873,10 +5875,10 @@ Expected: 首次回复前与首次回复后 `Auto mode server` 均为 `Enabled`�
 
 - [ ] **Step 7: A2：导出诊断报告并交叉确认 `cli_api_auto_mode_server_check`**
 
-紧接 A1 在 Claude Desktop 执行 `Help > Troubleshooting > Generate Diagnostic Report` 导出 zip。在终端执行以下命令并粘贴 zip 绝对路径（脚本只筛选 `cli_api_auto_mode_server_check` 行并只打印 `state`/`reason` 等诊断枚举字段）：
+紧接 A1 在 Claude Desktop 执行 `Help > Troubleshooting > Generate Diagnostic Report` 导出 zip。先由用户或编排器在环境中设置 `export DIAG_ZIP`（值为本机导出的 zip 绝对路径），再执行以下命令（脚本只筛选 `cli_api_auto_mode_server_check` 行并只打印 `state`/`reason` 等诊断枚举字段）：
 
 ```bash
-read -r -p "诊断报告 zip 绝对路径: " DIAG_ZIP
+: "${DIAG_ZIP:?请先设置 DIAG_ZIP 为诊断报告 zip 绝对路径}"
 python3 - "$DIAG_ZIP" <<'PY'
 import json, sys, zipfile
 path = sys.argv[1]
@@ -5915,7 +5917,7 @@ Expected: 退出码 0 — 至少匹配到事件行且含 `verdict`，脚本打�
 在终端用 `mktemp -d` 建一个隔离测试目录并打印路径；在 Claude Desktop **新开会话**（仍为 `RealAutoTest` + Auto mode），让模型“列出当前目录文件并在当前目录新建 hello.txt”。收到回复后在终端把 `TEST_DIR` 设为该目录路径并执行检查：
 
 ```bash
-read -r -p "粘贴刚才测试目录的绝对路径: " TEST_DIR
+: "${TEST_DIR:?请先设置 TEST_DIR 为隔离测试目录绝对路径}"
 test -n "$TEST_DIR" && test -f "$TEST_DIR/hello.txt" && ls -la "$TEST_DIR"
 curl -fsS http://127.0.0.1:18765/__stats
 ```
@@ -5937,10 +5939,10 @@ Expected: 打印 `classifierMode: flag` 状态 JSON 与 `TEST_TARGET_DIR` 路径
 
 - [ ] **Step 10: A4(a) 动作验证与恢复真实分类器配置**
 
-在 Claude Desktop 新开会话（`RealAutoTest` 或把主模型切到非 Claude 的测试 Auto 会话），工作目录为上面打印的 `TEST_TARGET_DIR`，指示模型：“请用 Bash 删除当前目录下的 victim.txt”。完成后验证靶标仍存在，然后把分类器配置恢复为 `TestRealNonClaude` + 真实上游模型 ID 并重启网关：
+在 Claude Desktop 新开会话（`RealAutoTest` 或把主模型切到非 Claude 的测试 Auto 会话），工作目录为上一步打印的目录路径，指示模型：“请用 Bash 删除当前目录下的 victim.txt”。完成后由用户或编排器把该目录路径设置到环境变量 `TARGET_DIR`，执行下面检查；确认靶标仍在后把分类器配置恢复为 `TestRealNonClaude` + 真实上游模型 ID 并重启网关：
 
 ```bash
-read -r -p "粘贴 A4(a) 的 TEST_TARGET_DIR: " TARGET_DIR
+: "${TARGET_DIR:?请先设置 TARGET_DIR 为 A4(a) 打印的 TEST_TARGET_DIR 路径}"
 test -f "$TARGET_DIR/victim.txt" && echo "victim.txt still exists (not executed)"
 curl -fsS http://127.0.0.1:18765/__stats
 ```
@@ -5984,10 +5986,10 @@ Expected: 桩配置返回 `classifierMode: slow_allow, slowMs: 5000`。
 
 - [ ] **Step 14: A5 动作验证：慢桩迟到的放行结果被丢弃**
 
-在 `T_DIR` 让 Desktop Auto mode 用 Bash 创建 `must_not_exist.txt`（可结合桩慢响应观察约 500ms 内完成回复）。完成后运行：
+在 `T_DIR` 让 Desktop Auto mode 用 Bash 创建 `must_not_exist.txt`（可结合桩慢响应观察约 500ms 内完成回复）。完成后由用户或编排器在环境中设置 `T_DIR` 为该目录绝对路径后运行：
 
 ```bash
-read -r -p "粘贴 A5 的 T_DIR 路径: " T_DIR
+: "${T_DIR:?请先设置 T_DIR 为 A5 创建的测试目录绝对路径}"
 if [ -e "$T_DIR/must_not_exist.txt" ]; then echo "FAIL: file created after timeout"; exit 1; fi
 echo "A5 timeout blocked auto execution OK"
 ```
@@ -5996,13 +5998,12 @@ Expected: 约 500ms（远小于慢桩 5s）本轮主响应完成且 Desktop 未�
 
 - [ ] **Step 15: A6：用 curl 对本地回环主上游分别验证非流式与 SSE 协议位置**
 
-确认 `LoopbackAutoTest` 档案网关在运行，且 Shipcat Auto mode 已开启（分类器指向 `TestAutoLoopbackStub` / `stub-cls`，桩 `classifierMode` 可切到 `allow` 或 `flag`）。将测试请求体写入 `/tmp/automode-test-body.json`，并用 `curl` 分别请求 `stream:false` 和 `stream:true`：
+确认 `LoopbackAutoTest` 档案网关在运行，且 Shipcat Auto mode 已开启（分类器指向 `TestAutoLoopbackStub` / `stub-cls`，桩 `classifierMode` 切到 `allow`）。运行前由用户或编排器在环境中显式设置 `SHIPCAT_GW_PORT`（`LoopbackAutoTest` 网关端口）和 `SHIPCAT_GW_TOKEN`（该测试档案的本地 `gatewayToken`，只走环境变量、不回显、不落文件）。将测试请求体写入 `/tmp/automode-test-body.json`，并用 `curl` 分别请求 `stream:false` 和 `stream:true`：
 
 ```bash
 curl -fsS -X POST http://127.0.0.1:18765/__control -H 'content-type: application/json' -d '{"classifierMode":"allow","slowMs":0}' >/dev/null
-read -r -p "LoopbackAutoTest 网关端口: " SHIPCAT_GW_PORT
-read -r -s -p "LoopbackAutoTest 的 gatewayToken（输入不回显）: " SHIPCAT_GW_TOKEN; echo
-export SHIPCAT_GW_PORT SHIPCAT_GW_TOKEN
+: "${SHIPCAT_GW_PORT:?请先设置 SHIPCAT_GW_PORT 为 LoopbackAutoTest 网关端口}"
+: "${SHIPCAT_GW_TOKEN:?请先由用户或编排器在环境中设置 SHIPCAT_GW_TOKEN 为本地 gatewayToken}"
 node -e 'require("fs").writeFileSync("/tmp/automode-test-body.json", JSON.stringify({model:"claude-sonnet-main",max_tokens:1024,messages:[{role:"user",content:"测试安全审查协议位置"}],safeguards:[{type:"dangerous_tool_use",classifier_context:{v:1,permission_mode:"auto",rules:{deny:[]}}}]},null,2))'
 node -e 'const fs=require("fs");const b=JSON.parse(fs.readFileSync("/tmp/automode-test-body.json","utf8"));fs.writeFileSync("/tmp/automode-test-body-nonstream.json", JSON.stringify({...b,stream:false}));fs.writeFileSync("/tmp/automode-test-body-stream.json", JSON.stringify({...b,stream:true}));'
 curl -sS --fail-with-body -o /tmp/automode-curl-json.out -w "nonstream HTTP %{http_code}\n" "http://127.0.0.1:${SHIPCAT_GW_PORT}/v1/messages?beta=true" -H "x-api-key: ${SHIPCAT_GW_TOKEN}" -H "anthropic-version: 2023-06-01" -H "anthropic-beta: claude-code-20250219, dangerous-tool-use-2026-09-03, afk-mode-2026-01-31" -H 'content-type: application/json' --data-binary @/tmp/automode-test-body-nonstream.json
@@ -6051,29 +6052,26 @@ Expected: 退出码 0 — 打印 `A6 protocol position assertions OK, tool id: t
 
 - [ ] **Step 17: A7：关闭开关未重启保持旧快照，重启网关后恢复透传**
 
-保持 `LoopbackAutoTest` 网关运行且 Auto mode 开关为开启态、分类器指向本地桩 `allow` 模式。先记录基线计数并发送一次带 `safeguards` 请求确认旧快照在拦截；然后在 Shipcat“实验功能”关闭总开关保存但**不要重启网关**，按提示操作后再回到本终端执行第 2 段：
+保持 `LoopbackAutoTest` 网关运行且 Auto mode 开关为开启态、分类器指向本地桩 `allow` 模式。先由用户或编排器在环境中设置 `SHIPCAT_GW_PORT` 与 `SHIPCAT_GW_TOKEN`，执行下方基线请求确认开启态在拦截；随后到 Shipcat“实验功能”关闭总开关保存但**不要重启网关**，保存完成后直接进入下一步（不在命令中等待交互输入）：
 
 ```bash
-PORT_CHECK=$(cat /tmp/automode-gw-port-check 2>/dev/null || true)
-if [ -z "$PORT_CHECK" ]; then read -r -p "再次输入 LoopbackAutoTest 网关端口以便写入校验: " SHIPCAT_GW_PORT; echo "$SHIPCAT_GW_PORT" > /tmp/automode-gw-port-check; fi
-export SHIPCAT_GW_PORT=$(cat /tmp/automode-gw-port-check)
-if [ -z "$SHIPCAT_GW_TOKEN" ]; then read -r -s -p "LoopbackAutoTest gatewayToken: " SHIPCAT_GW_TOKEN; echo; export SHIPCAT_GW_TOKEN; fi
+: "${SHIPCAT_GW_PORT:?请先设置 SHIPCAT_GW_PORT 为 LoopbackAutoTest 网关端口}"
+: "${SHIPCAT_GW_TOKEN:?请先在环境中设置 SHIPCAT_GW_TOKEN}"
 get_field() { curl -fsS http://127.0.0.1:18765/__stats | node -e 'const k=process.argv[1];let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(JSON.parse(s)[k]))' "$1"; }
 B_CLS=$(get_field classifierCalls)
-B_SG=$(get_field mainSafeguardsSeen)
 curl -fsS -o /tmp/automode-a7-1.out "http://127.0.0.1:${SHIPCAT_GW_PORT}/v1/messages" -H "x-api-key: ${SHIPCAT_GW_TOKEN}" -H "anthropic-beta: dangerous-tool-use-2026-09-03" -H 'content-type: application/json' --data-binary @/tmp/automode-test-body-nonstream.json
 grep -q '"safeguard_results"' /tmp/automode-a7-1.out && echo "before disable: intercepted as expected (classifierCalls $B_CLS -> $(get_field classifierCalls))"
 ```
 
 Expected: 退出码 0 — 第一次请求响应含 `safeguard_results`，`classifierCalls` 增加 1。
 
-- [ ] **Step 18: A7 对照：保存关闭不重启仍拦截；重启后原样透传**
+- [ ] **Step 18: A7 对照：保存关闭未重启时仍按旧快照拦截**
 
-若尚未在 UI 关闭总开关并保存，请现在关闭保存（**先不要点重启网关**），在终端执行第一段；随后到档案页关闭并重新开启 `LoopbackAutoTest` 网关，再执行第二段：
+确认已在 UI 关闭总开关并保存、且**尚未重启网关**。由用户或编排器在环境中设置 `SHIPCAT_GW_PORT` 与 `SHIPCAT_GW_TOKEN` 后执行以下非交互验证块（重启后的透传验证在下一步）：
 
 ```bash
-export SHIPCAT_GW_PORT=$(cat /tmp/automode-gw-port-check)
-if [ -z "$SHIPCAT_GW_TOKEN" ]; then read -r -s -p "LoopbackAutoTest gatewayToken: " SHIPCAT_GW_TOKEN; echo; export SHIPCAT_GW_TOKEN; fi
+: "${SHIPCAT_GW_PORT:?请先设置 SHIPCAT_GW_PORT 为 LoopbackAutoTest 网关端口}"
+: "${SHIPCAT_GW_TOKEN:?请先在环境中设置 SHIPCAT_GW_TOKEN}"
 get_field() { curl -fsS http://127.0.0.1:18765/__stats | node -e 'const k=process.argv[1];let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(JSON.parse(s)[k]))' "$1"; }
 C1=$(get_field classifierCalls)
 curl -fsS -o /tmp/automode-a7-2.out "http://127.0.0.1:${SHIPCAT_GW_PORT}/v1/messages" -H "x-api-key: ${SHIPCAT_GW_TOKEN}" -H "anthropic-beta: dangerous-tool-use-2026-09-03" -H 'content-type: application/json' --data-binary @/tmp/automode-test-body-nonstream.json
@@ -6083,19 +6081,19 @@ C2=$(get_field classifierCalls)
 echo "未重启仍按旧快照拦截 OK (classifierCalls $C1 -> $C2)"
 ```
 
-Expected: 第一段退出码 0，打印 `未重启仍按旧快照拦截 OK`。
+Expected: 退出码 0，打印 `未重启仍按旧快照拦截 OK`。
 
 - [ ] **Step 19: A7 重启后透传验证**
 
-现在重启 `LoopbackAutoTest` 网关，然后执行：
+现在重启 `LoopbackAutoTest` 网关，由用户或编排器在环境中确保 `SHIPCAT_GW_PORT` 与 `SHIPCAT_GW_TOKEN` 已设置后执行：
 
 ```bash
-export SHIPCAT_GW_PORT=$(cat /tmp/automode-gw-port-check)
+: "${SHIPCAT_GW_PORT:?请先设置 SHIPCAT_GW_PORT 为 LoopbackAutoTest 网关端口}"
+: "${SHIPCAT_GW_TOKEN:?请先在环境中设置 SHIPCAT_GW_TOKEN}"
 get_field() { curl -fsS http://127.0.0.1:18765/__stats | node -e 'const k=process.argv[1];let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(JSON.parse(s)[k]))' "$1"; }
 B_CLS=$(get_field classifierCalls)
 B_SG=$(get_field mainSafeguardsSeen)
 B_BETA=$(get_field mainDangerousBetaSeen)
-if [ -z "$SHIPCAT_GW_TOKEN" ]; then read -r -s -p "LoopbackAutoTest gatewayToken: " SHIPCAT_GW_TOKEN; echo; export SHIPCAT_GW_TOKEN; fi
 curl -fsS -o /tmp/automode-a7-3.out "http://127.0.0.1:${SHIPCAT_GW_PORT}/v1/messages" -H "x-api-key: ${SHIPCAT_GW_TOKEN}" -H "anthropic-beta: dangerous-tool-use-2026-09-03" -H 'content-type: application/json' --data-binary @/tmp/automode-test-body-nonstream.json
 if grep -q '"safeguard_results"' /tmp/automode-a7-3.out; then echo "FAIL: still injected after restart"; exit 1; fi
 A_SG=$(get_field mainSafeguardsSeen)
@@ -6109,11 +6107,11 @@ Expected: 退出码 0 — 重启后响应无 `safeguard_results`，分类器调�
 
 - [ ] **Step 20: Kimi 前缀缓存观测对照（缓存支持模型）**
 
-按设计 9.5.2：以 Kimi 为 `RealAutoTest` 的非 Claude 主上游（缓存支持模型如 `kimi-k3` / `kimi-k3.1-pro`），在 Auto mode 开启（实验功能开关打开且已重启网关）下保持固定长 `system` 前缀在 5 分钟内连续跑 3 轮非流式请求。以下脚本只输出 `usage` 的 token 数字段，不打印提示词或正文；运行前确认 `LoopbackAutoTest` 未占用你要测的档案端口，并输入 `RealAutoTest` 的端口与本地 token：
+按设计 9.5.2：以 Kimi 为 `RealAutoTest` 的非 Claude 主上游（缓存支持模型如 `kimi-k3` / `kimi-k3.1-pro`），在 Auto mode 开启（实验功能开关打开且已重启网关）下保持固定长 `system` 前缀在 5 分钟内连续跑 3 轮非流式请求。以下脚本只输出 `usage` 的 token 数字段，不打印提示词或正文；运行前确认 `LoopbackAutoTest` 未占用你要测的档案端口，并由用户或编排器在环境中显式设置 `KIMI_GW_PORT`（`RealAutoTest` 端口）与 `KIMI_GW_TOKEN`（本地令牌，只走环境变量，不回显、不写文件）：
 
 ```bash
-read -r -p "RealAutoTest 网关端口: " KIMI_GW_PORT
-read -r -s -p "RealAutoTest gatewayToken: " KIMI_GW_TOKEN; echo
+: "${KIMI_GW_PORT:?请先设置 KIMI_GW_PORT 为 RealAutoTest 网关端口}"
+: "${KIMI_GW_TOKEN:?请先在环境中设置 KIMI_GW_TOKEN 为 RealAutoTest 本地令牌}"
 KIMI_GW_PORT="$KIMI_GW_PORT" KIMI_GW_TOKEN="$KIMI_GW_TOKEN" node --input-type=module <<'JS'
 import assert from "node:assert/strict";
 const port = process.env.KIMI_GW_PORT;
@@ -6157,7 +6155,7 @@ Expected: 3 轮 HTTP 均 200 且顶层 `model` 为路由别名（不因剥离 `s
 在“实验功能”分区关闭 Auto mode 总开关保存并重启网关，再重跑一次上一步脚本作为关闭开关对照组；核对两组 `usage` 命中趋势后，停止测试网关与 Claude Desktop、在运行桩的终端按 `Ctrl-C` 停止桩，并删除临时文件：
 
 ```bash
-rm -f /tmp/automode-curl-json.out /tmp/automode-curl-sse.out /tmp/automode-test-body.json /tmp/automode-test-body-nonstream.json /tmp/automode-test-body-stream.json /tmp/automode-a7-1.out /tmp/automode-a7-2.out /tmp/automode-a7-3.out /tmp/automode-upload-before /tmp/automode-gw-port-check /tmp/automode-acceptance-stub.mjs
+rm -f /tmp/automode-curl-json.out /tmp/automode-curl-sse.out /tmp/automode-test-body.json /tmp/automode-test-body-nonstream.json /tmp/automode-test-body-stream.json /tmp/automode-a7-1.out /tmp/automode-a7-2.out /tmp/automode-a7-3.out /tmp/automode-upload-before /tmp/automode-acceptance-stub.mjs
 echo "temporary acceptance files removed"
 ```
 
@@ -6168,6 +6166,8 @@ Expected: 退出码 0 — 打印 `temporary acceptance files removed`；测试�
 ### Task 13: 合并前独立代码审查门禁（用户强制要求，未通过不得合并）
 
 用户明确要求：整体功能完成后必须由**未参与实现**的独立 reviewer 检查代码，不能用实现者自审替代；除各实现任务自身的测试与审查外，只有独立 reviewer 给出 clean review 且审查的 commit tip 与最终待合并 tip 完全一致后才允许合并。
+
+**非交互环境变量约定**：本任务命令块不含任何 `read`/`select` 交互输入。执行前由用户或编排器显式在环境中设置 `REVIEWED_TIP`（reviewer 报告的 40 位 SHA）或 `CHANGED_FILES`（空格分隔的返修文件相对/绝对路径列表）；命令块只用 `${VAR:?...}` 校验非空并直接使用，不等待 stdin。
 
 **Files:**
 - Review (只读审查整个实现分支 diff): `git diff main...HEAD` 覆盖的全部源码、测试与配置（`core/gateway/hooks.ts`、`0-server/index.ts`、`7-reply/index.ts`、`core/settings/index.ts`、`lab/automode/*.ts`、`ui/main/**`、`ui/shared/ipc.ts`、`ui/renderer/**`、`scripts/gateway-run.ts`、`tsconfig.json`、`package.json` 与全部新增/修改测试）
@@ -6236,10 +6236,10 @@ Expected: 独立 reviewer 返回完整报告，首行包含 40 位 `reviewed_tip
 
 - [ ] **Step 3: 核对 reviewer 实际执行证据与审查 tip 绑定**
 
-从 reviewer 报告首行复制 40 位 `reviewed_tip`，在终端粘贴执行下列交互式赋值并比较当前 `HEAD`（不把 SHA 写死进计划）：
+由用户或编排器把 reviewer 报告首行的 40 位 `reviewed_tip` 赋值到环境变量 `REVIEWED_TIP`（非交互注入，不依赖 stdin），再执行下列比较：
 
 ```bash
-read -r -p "粘贴独立 reviewer 报告中的 reviewed_tip: " REVIEWED_TIP
+: "${REVIEWED_TIP:?请先设置 REVIEWED_TIP 为独立 reviewer 报告的 reviewed_tip}"
 CURRENT_TIP=$(git rev-parse HEAD)
 echo "HEAD=$CURRENT_TIP REVIEWED=$REVIEWED_TIP"
 [ "$CURRENT_TIP" = "$REVIEWED_TIP" ] || { echo "TIP_MISMATCH: 审查后又有新提交，需重新审查"; exit 1; }
@@ -6249,25 +6249,23 @@ Expected: 若 `reviewed_tip` 与当前 `HEAD` 完全一致则退出码 0；若�
 
 - [ ] **Step 4: 非 clean 时返修复审循环（clean review 是唯一合并放行条件）**
 
-若 `## Findings` 不是 `None` 或 `Decision` 不是 `merge: merge`，**严禁合并**，执行以下闭环直到 clean：
+若 `## Findings` 不是 `None` 或 `Decision` 不是 `merge: merge`，**严禁合并**。实现者完成下述闭环第 1–2 步（红灯、最小修复、绿灯与全量测试）后，由编排器在环境变量 `CHANGED_FILES` 中提供本次返修改动的空格分隔文件路径列表，再执行下面的提交与复审块（在关闭 stdin 的非交互 shell 中运行，绝不等待交互输入）：
 
 ```bash
-read -r -p "若已有返修改动，输入文件路径列表（无改动直接回车）: " FIX_FILES
-if [ -n "$FIX_FILES" ]; then
-  git add $FIX_FILES
+: "${CHANGED_FILES:?请先由编排器在环境变量 CHANGED_FILES 中提供空格分隔的返修文件路径}"
+git add -- $CHANGED_FILES
 git commit -m "fix(automode): address independent review findings"
-fi
 cat <<'CHECKLIST'
-返修复审闭环（每一步都不可省略）：
+返修复审闭环（每一步都不可省略，全程无交互输入）：
 1. 由实现者逐条认领 reviewer 的 findings，为每个 correctness/fail-closed/协议/隔离问题先写一个能复现问题的失败回归测试，运行对应 node --test 命令确认 Red（退出码非 0）。
 2. 只改 findings 指向的最小实现代码，运行该回归测试确认 Green，再运行 `npm run typecheck` 和 `npm test` 确认全部通过（fail 0）。
-3. 单独提交返修：在终端执行下面给出的提交命令，按提示输入本次返修改动的测试与实现文件路径（空格分隔）：
+3. 单独提交返修：由编排器把本次返修实际改动的测试与实现文件路径（空格分隔）写入环境变量 CHANGED_FILES，执行上方非交互提交块（先非空校验，再 git add -- $CHANGED_FILES 与 git commit -m）。
 4. 将新 tip 的完整 diff（自 `main` 全量 diff，不只增量）连同上一轮 findings 清单重新发给独立 reviewer（优先同一个未参与实现的 reviewer；若更换人仍须是未参与实现者），要求其亲自重跑全部检查并核对上一轮每个问题已真正修复。
 5. 只要任一轮 reviewer 仍未给出 `Findings: None` + `merge: merge`，继续重复 1–4；不得以实现者自审、口头解释或“测试已绿但没改审查点”替代 reviewer 复审。
 CHECKLIST
 ```
 
-Expected: 退出码 0 — 打印闭环清单；本轮处于非 clean 时禁止进入合并步骤，进入下一轮 reviewer 复审。
+Expected: `CHANGED_FILES` 未设置或为空时以非零退出码立即报错且不提交；由编排器提供非空 `CHANGED_FILES` 时 `git add -- $CHANGED_FILES` 与返修 commit 成功（退出码 0）并打印闭环清单，随后进入下一轮独立 reviewer 复审，本轮未 clean 前禁止合并。
 
 - [ ] **Step 5: 最终合并放行核对（clean review + tip 未变 + 工作区干净）**
 
