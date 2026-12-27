@@ -2,7 +2,7 @@
  * Claude Desktop 风格的设置弹窗。
  *
  * 返回的根节点是遮罩层，内部是居中对话框；调用方把它挂到 body 即可。
- * 菜单包含常规 / 隐私 / 系统 / 关于四节；关于章节承载客户端信息，
+ * 菜单包含常规、隐私、用量、系统、通知、实验功能、关于七节；关于章节承载客户端信息，
  * client-info 深链自动映射到关于。常规页“了解更多”也进入关于。
  *
  * 除主题外，所有开关与选择器都只改本地 DOM 状态，不向上抛业务写入。
@@ -11,11 +11,12 @@
  */
 
 import type { ClientInfo } from "../components/events.ts";
-import type { TokenLimitSettingsDto } from "../../shared/ipc.ts";
+import type { AutoModeSettingsDto, ProviderSummary, TokenLimitSettingsDto } from "../../shared/ipc.ts";
+import { createAutoModeSettingsSection } from "../../../lab/automode/settings-panel.ts";
 import { iconSvg } from "../components/icons.ts";
 import { createAvatarCropModal } from "./avatar-crop.ts";
 
-export const SETTINGS_SECTIONS = ["general", "privacy", "usage", "system", "notifications", "about"] as const;
+export const SETTINGS_SECTIONS = ["general", "privacy", "usage", "system", "notifications", "experimental", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number] | "client-info";
 
 export type SettingsTheme = "light" | "dark" | "system";
@@ -87,6 +88,12 @@ export interface SettingsModalOptions {
   onSaveTokenLimit?: (
     settings: TokenLimitSettingsDto,
   ) => Promise<{ ok: boolean; value?: TokenLimitSettingsDto; error?: string }>;
+  autoMode?: AutoModeSettingsDto;
+  autoModeProviders?: readonly ProviderSummary[];
+  autoModeModelCandidates?: Readonly<Record<string, readonly string[]>>;
+  onSaveAutoMode?: (
+    settings: AutoModeSettingsDto,
+  ) => Promise<{ ok: boolean; value?: AutoModeSettingsDto; error?: string }>;
 }
 
 interface SettingsCopy {
@@ -171,8 +178,8 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
     tokenLimitPercent: "预警百分比",
     tokenLimitPercentHint: "1–100。Usage 始终按真实百分比刷新；达到该百分比后，对话界面才显示接近警告。",
     tokenLimitError: "保存失败。",
-    menu: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于" },
-    sectionTitles: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", about: "关于", "client-info": "关于" },
+    menu: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", experimental: "实验功能", about: "关于" },
+    sectionTitles: { general: "常规", privacy: "隐私", usage: "用量", system: "系统", notifications: "通知", experimental: "实验功能", about: "关于", "client-info": "关于" },
     closeLabel: "关闭设置",
     appearanceTitle: "外观",
     appearanceHint: "调整 Shipcat 的外观，让它更适合你的工作环境。",
@@ -246,13 +253,14 @@ const SETTINGS_COPY: Record<SettingsLanguage, SettingsCopy> = {
     tokenLimitPercent: "Warning percent",
     tokenLimitPercentHint: "1–100. Usage always shows the real percent; conversation warnings appear only after it reaches this threshold.",
     tokenLimitError: "Could not save.",
-    menu: { general: "General", privacy: "Privacy", usage: "Usage", system: "System", notifications: "Notifications", about: "About" },
+    menu: { general: "General", privacy: "Privacy", usage: "Usage", system: "System", notifications: "Notifications", experimental: "Experimental", about: "About" },
     sectionTitles: {
       general: "General",
       privacy: "Privacy",
       usage: "Usage",
       system: "System",
       notifications: "Notifications",
+      experimental: "Experimental",
       about: "About",
       "client-info": "About",
     },
@@ -1059,6 +1067,15 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
   syncPercentDisabled();
   tokenSection.appendChild(tokenError);
 
+  const experimentalPane = createPane("pane-experimental");
+  createAutoModeSettingsSection(experimentalPane, {
+    language: options.language,
+    autoMode: options.autoMode,
+    autoModeProviders: options.autoModeProviders,
+    autoModeModelCandidates: options.autoModeModelCandidates,
+    onSaveAutoMode: options.onSaveAutoMode,
+  });
+
   const clientPane = createPane("pane-about");
   const clientGroup = createSection(clientPane);
   clientGroup.setAttribute("aria-labelledby", clientHeadId);
@@ -1102,6 +1119,7 @@ export function createSettingsModal(options: SettingsModalOptions): HTMLElement 
     ["usage", usagePane],
     ["system", systemPane],
     ["notifications", notificationPane],
+    ["experimental", experimentalPane],
     ["about", clientPane],
   ]);
 

@@ -14,6 +14,7 @@ import type {
   SettingsSection,
   SettingsTheme,
 } from "../ui/renderer/settings/settings.ts";
+import type { AutoModeSettingsDto, ProviderSummary } from "../ui/shared/ipc.ts";
 
 
 type Init = Record<string, unknown>;
@@ -252,6 +253,12 @@ interface MountOptions {
   onSaveTokenLimit?: (
     settings: { enabled: boolean; warningPercent: number },
   ) => Promise<{ ok: boolean; value?: { enabled: boolean; warningPercent: number }; error?: string }>;
+  autoMode?: AutoModeSettingsDto;
+  autoModeProviders?: readonly ProviderSummary[];
+  autoModeModelCandidates?: Readonly<Record<string, readonly string[]>>;
+  onSaveAutoMode?: (
+    settings: AutoModeSettingsDto,
+  ) => Promise<{ ok: boolean; value?: AutoModeSettingsDto; error?: string }>;
   pickAvatar?: () => Promise<string | null>;
   onName?: (name: string) => void;
   onAvatar?: (avatar: string) => void;
@@ -316,6 +323,10 @@ function mount(options: MountOptions = {}) {
       : {}),
     ...(options.tokenLimit ? { tokenLimit: options.tokenLimit } : {}),
     ...(options.onSaveTokenLimit ? { onSaveTokenLimit: options.onSaveTokenLimit } : {}),
+    ...(options.autoMode ? { autoMode: options.autoMode } : {}),
+    ...(options.autoModeProviders ? { autoModeProviders: options.autoModeProviders } : {}),
+    ...(options.autoModeModelCandidates ? { autoModeModelCandidates: options.autoModeModelCandidates } : {}),
+    ...(options.onSaveAutoMode ? { onSaveAutoMode: options.onSaveAutoMode } : {}),
     onThemeChange: (mode) => themes.push(mode),
     onClose: () => {
       closes += 1;
@@ -347,11 +358,13 @@ const NAV_SECTIONS = [
   ["privacy", "隐私"],
   ["usage", "用量"],
   ["system", "系统"],
+  ["notifications", "通知"],
+  ["experimental", "实验功能"],
   ["about", "关于"],
 ] as const;
 
-test("菜单顺序为常规、隐私、用量、系统、通知、关于，且不显示版本号", () => {
-  assert.deepEqual([...SETTINGS_SECTIONS], ["general", "privacy", "usage", "system", "notifications", "about"]);
+test("菜单顺序为常规、隐私、用量、系统、通知、实验功能、关于，且不显示版本号", () => {
+  assert.deepEqual([...SETTINGS_SECTIONS], ["general", "privacy", "usage", "system", "notifications", "experimental", "about"]);
 
   const modal = mount();
   try {
@@ -359,11 +372,11 @@ test("菜单顺序为常规、隐私、用量、系统、通知、关于，且�
     const navs = findAll(root, (element) => (element.getAttribute("data-role") ?? "").startsWith("nav-"));
     assert.deepEqual(
       navs.map((nav) => nav.getAttribute("data-section")),
-      ["general", "privacy", "usage", "system", "notifications", "about"],
+      ["general", "privacy", "usage", "system", "notifications", "experimental", "about"],
     );
     assert.deepEqual(
       navs.map((nav) => textOf(nav)),
-      ["常规", "隐私", "用量", "系统", "通知", "关于"],
+      ["常规", "隐私", "用量", "系统", "通知", "实验功能", "关于"],
     );
     assert.equal(roleCount(root, "nav-client"), 0);
 
@@ -381,7 +394,7 @@ test("英语界面：菜单与章节标题使用英文", () => {
   try {
     const { root } = modal;
     const navs = findAll(root, (element) => (element.getAttribute("data-role") ?? "").startsWith("nav-"));
-    assert.deepEqual(navs.map(textOf), ["General", "Privacy", "Usage", "System", "Notifications", "About"]);
+    assert.deepEqual(navs.map(textOf), ["General", "Privacy", "Usage", "System", "Notifications", "Experimental", "About"]);
     assert.equal(textOf(byRole(root, "section-title")), "General");
     byRole(root, "nav-system").click();
     assert.equal(textOf(byRole(root, "section-title")), "System");
@@ -392,11 +405,13 @@ test("英语界面：菜单与章节标题使用英文", () => {
   }
 });
 
-test("initialSection 支持常规、隐私、系统、通知、关于及 client-info 别名", () => {
+test("initialSection 支持常规、隐私、系统、通知、实验功能、关于及 client-info 别名", () => {
   const cases: readonly (readonly [SettingsSection, string, string | null])[] = [
     ["general", "常规", "general"],
     ["privacy", "隐私", "privacy"],
     ["system", "系统", "system"],
+    ["notifications", "通知", "notifications"],
+    ["experimental", "实验功能", "experimental"],
     ["about", "关于", "about"],
     ["client-info", "关于", "about"],
   ];
@@ -405,7 +420,7 @@ test("initialSection 支持常规、隐私、系统、通知、关于及 client-
     const modal = mount({ section });
     try {
       const { root } = modal;
-      const sections = ["general", "privacy", "usage", "system", "about"] as const;
+      const sections = ["general", "privacy", "usage", "system", "notifications", "experimental", "about"] as const;
       const activeSection = section === "client-info" ? "about" : section;
       for (const name of sections) {
         assert.equal(
@@ -415,7 +430,7 @@ test("initialSection 支持常规、隐私、系统、通知、关于及 client-
         );
       }
       assert.equal(byRole(root, "section-title").textContent, title);
-      for (const name of ["general", "privacy", "usage", "system", "about"] as const) {
+      for (const name of ["general", "privacy", "usage", "system", "notifications", "experimental", "about"] as const) {
         assert.equal(
           byRole(root, `nav-${name}`).getAttribute("aria-current"),
           name === activeNav ? "page" : "false",
@@ -884,6 +899,159 @@ test("通知页：自适应用量提醒开关与预警百分比（1–100）", a
     assert.equal(saved.length, 2, "越界值不保存");
     assert.equal(byRole(root, "token-limit-percent").value, "90", "非法值回滚");
     assert.equal(byRole(root, "token-limit-error").hidden, false);
+  } finally {
+    modal.cleanup();
+  }
+});
+
+const AUTO_PROVIDERS: readonly ProviderSummary[] = [
+  { id: "prov-a", name: "供应商 A", baseUrl: "https://a.example", scheme: "bearer" },
+  { id: "prov-b", name: "供应商 B", baseUrl: "https://b.example", scheme: "x-api-key" },
+];
+
+const AUTO_CANDIDATES = {
+  "prov-a": ["deepseek-chat", "deepseek-reasoner"],
+  "prov-b": ["kimi-k3"],
+} as const;
+
+test("实验功能分区：Auto mode 面板位置、草稿编辑、候选联动与清空供应商自动关开关", async () => {
+  const saved: AutoModeSettingsDto[] = [];
+  const modal = mount({
+    section: "experimental",
+    autoMode: { enabled: false, providerId: null, model: "", timeoutMs: 30_000 },
+    autoModeProviders: AUTO_PROVIDERS,
+    autoModeModelCandidates: AUTO_CANDIDATES,
+    onSaveAutoMode: async (settings) => {
+      saved.push(settings);
+      return { ok: true, value: settings };
+    },
+  });
+  try {
+    const { root } = modal;
+    assert.equal(textOf(byRole(root, "section-title")), "实验功能");
+    assert.equal(byRole(root, "pane-experimental").hidden, false);
+    assert.equal(byRole(root, "pane-about").hidden, true);
+    const section = byRole(root, "auto-mode-section");
+    const pane = byRole(root, "pane-experimental");
+    const insidePane = findAll(pane, (el) => el.getAttribute("data-role") === "auto-mode-section");
+    assert.equal(insidePane[0], section);
+    assert.equal(findAll(byRole(root, "pane-about"), (el) => el.getAttribute("data-role") === "auto-mode-section").length, 0);
+    assert.match(textOf(section), /全局实验功能，默认关闭；保存后重启网关生效/);
+
+    const enabled = byRole(root, "auto-mode-enabled");
+    const provider = byRole(root, "auto-mode-provider");
+    const model = byRole(root, "auto-mode-model");
+    const timeout = byRole(root, "auto-mode-timeout");
+    assert.equal(enabled.getAttribute("aria-checked"), "false");
+    assert.equal(model.disabled, true);
+    assert.equal(timeout.value, "30000");
+    assert.equal(byRole(root, "auto-mode-error").hidden, true);
+
+    provider.value = "prov-a";
+    provider.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.deepEqual(saved[0], { enabled: false, providerId: "prov-a", model: "", timeoutMs: 30_000 });
+    assert.equal(model.disabled, false);
+    const datalist = byRole(root, "auto-mode-model-list");
+    assert.deepEqual(datalist.children.map((c) => c.value), ["deepseek-chat", "deepseek-reasoner"]);
+
+    model.value = "  deepseek-chat  ";
+    model.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(saved.at(-1)?.model, "deepseek-chat");
+    assert.equal(saved.at(-1)?.model === "deepseek-chat" ? model.value : "", "deepseek-chat");
+
+    enabled.click();
+    await flushFocus();
+    assert.equal(enabled.getAttribute("aria-checked"), "true");
+    assert.equal(saved.at(-1)?.enabled, true);
+
+    model.value = "   ";
+    model.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(model.value, "deepseek-chat");
+    assert.equal(byRole(root, "auto-mode-error").hidden, false);
+
+    timeout.value = "100";
+    timeout.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(timeout.value, "30000");
+    timeout.value = "60000";
+    timeout.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(saved.at(-1)?.timeoutMs, 60_000);
+    timeout.value = "70000";
+    timeout.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(timeout.value, "60000");
+
+    provider.value = "";
+    provider.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(saved.at(-1)?.enabled, false);
+    assert.equal(saved.at(-1)?.providerId, null);
+    assert.equal(enabled.getAttribute("aria-checked"), "false");
+    assert.equal(model.disabled, true);
+  } finally {
+    modal.cleanup();
+  }
+});
+
+test("实验功能分区：空参数开启拦截与保存失败/reject 回滚控件和开关", async () => {
+  const calls: AutoModeSettingsDto[] = [];
+  let mode: "ok" | "fail" | "reject" = "ok";
+  const modal = mount({
+    autoMode: { enabled: false, providerId: null, model: "", timeoutMs: 30_000 },
+    autoModeProviders: AUTO_PROVIDERS,
+    autoModeModelCandidates: AUTO_CANDIDATES,
+    onSaveAutoMode: async (settings) => {
+      calls.push(settings);
+      if (mode === "reject") throw new Error("network down");
+      if (mode === "fail") return { ok: false, error: "保存被拒" };
+      return { ok: true, value: settings };
+    },
+  });
+  try {
+    byRole(modal.root, "nav-experimental").click();
+    const enabled = byRole(modal.root, "auto-mode-enabled");
+    enabled.click();
+    await flushFocus();
+    assert.equal(calls.length, 0, "本地校验失败不发保存回调");
+    assert.equal(enabled.getAttribute("aria-checked"), "false");
+    assert.equal(byRole(modal.root, "auto-mode-error").hidden, false);
+
+    mode = "fail";
+    const provider = byRole(modal.root, "auto-mode-provider");
+    provider.value = "prov-b";
+    provider.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(provider.value, "", "保存失败回滚供应商下拉");
+    assert.equal(byRole(modal.root, "auto-mode-model").disabled, true, "失败回滚后模型输入仍 disabled");
+
+    mode = "reject";
+    const timeout = byRole(modal.root, "auto-mode-timeout");
+    timeout.value = "500";
+    timeout.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    assert.equal(timeout.value, "30000", "reject 回滚超时值");
+    assert.equal(byRole(modal.root, "auto-mode-error").textContent, "保存失败，请重试。");
+
+    mode = "ok";
+    provider.value = "prov-b";
+    provider.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    const model = byRole(modal.root, "auto-mode-model");
+    model.value = "kimi-k3";
+    model.dispatchEvent(new FakeEvent("change"));
+    await flushFocus();
+    enabled.click();
+    await flushFocus();
+    assert.equal(enabled.getAttribute("aria-checked"), "true");
+
+    mode = "fail";
+    enabled.click();
+    await flushFocus();
+    assert.equal(enabled.getAttribute("aria-checked"), "true", "关闭保存失败后开关回滚为 true");
   } finally {
     modal.cleanup();
   }
