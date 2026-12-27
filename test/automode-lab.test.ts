@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import {
+  AUTOMODE_BETA_VALUE,
+  AUTOMODE_CHECK_TYPE,
+} from "../lab/automode/types.ts";
+import {
+  prepareAutoModeRequest,
+  shouldInterceptAutoMode,
+} from "../lab/automode/request.ts";
+import {
+  collectNonStreamToolUses,
+  ToolUseStreamTracker,
+} from "../lab/automode/tool-uses.ts";
+import type { AutoModeOptions } from "../lab/automode/types.ts";
+
+function listTsFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    return entry.isDirectory() ? listTsFiles(full) : full.endsWith(".ts") ? [full] : [];
+  });
+}
+
+const baseSettings: AutoModeOptions = {
+  enabled: true,
+  providerId: "provider-1",
+  model: "classifier-real-model",
+  timeoutMs: 30_000,
+};
+
+function bodyWithSafeguards(overrides: Record<string, unknown> = {}): Buffer {
+  return Buffer.from(JSON.stringify({
+    model: "client-alias",
+    max_tokens: 1024,
+    system: [{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }],
+    messages: [{ role: "user", content: "hello" }],
+    tools: [{ name: "Bash", input_schema: { type: "object" } }],
+    safeguards: [{
+      type: AUTOMODE_CHECK_TYPE,
+      classifier_context: {
+        v: 1,
+        permission_mode: "auto",
+        rules: { deny: ["sudo *"] },
+        unknown_future_key: { keepMe: true },
+      },
+    }],
+    ...overrides,
+  }), "utf8");
+}
+
+test("core 网关与共享契约保持实验隔离，不引用 lab 或审查协议字符串", () => {
+  const forbidden = ["lab/automode", "safeguard_results", "dangerous_tool_use", "dangerous-tool-use"];
+  for (const file of listTsFiles("core/gateway")) {
+    const source = readFileSync(file, "utf8");
+    for (const token of forbidden) assert.equal(source.includes(token), false, `${file} 不应包含 ${token}`);
+    assert.doesNotMatch(source, /from\s+["'][^"']*lab\//, `${file} 不应 import lab`);
+    assert.doesNotMatch(source, /core\/settings/, `${file} 不应 import core/settings`);
+  }
+  for (const file of ["core/settings/index.ts", "ui/shared/ipc.ts"]) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /from\s+["'][^"']*lab\//);
+  }
+});
+
+test("shouldInterceptAutoMode 真值表：开关、路径、非法 JSON 与 safeguards 形态", () => {
+  const raw = bodyWithSafeguards();
+  assert.equal(shouldInterceptAutoMode(baseSettings, "/v1/messages", raw), true);
+  assert.equal(shouldInterceptAutoMode({ ...baseSettings, enabled: false }, "/v1/messages", raw), false);
+  assert.equal(shouldInterceptAutoMode(undefined, "/v1/messages", raw), false);
+  assert.equal(shouldInterceptAutoMode(baseSettings, "/v1/messages/count_tokens", raw), false);
+  assert.equal(shouldInterceptAutoMode(baseSettings, "/v1/messages", bodyWithSafeguards({ safeguards: null })), false);
+  assert.equal(shouldInterceptAutoMode(baseSettings, "/v1/messages", bodyWithSafeguards({ safeguards: { future: 1 } })), true);
+  assert.equal(shouldInterceptAutoMode(baseSettings, "/v1/messages", Buffer.from("not json")), false);
+  assert.equal(shouldInterceptAutoMode(baseSettings, "/v1/messages", Buffer.from("[]")), false);
+});
+
+test("prepareAutoModeRequest 精确剥离 beta token、保留其余 body 与请求头并完整提取白名单上下文", () => {
+  const raw = bodyWithSafeguards();
+  const prepared = prepareAutoModeRequest(raw, {
+    "anthropic-beta": "claude-code-20250219, dangerous-tool-use-2026-09-03, dangerous-tool-use-2026-09-03-extra",
+    "x-custom": "keep",
+  });
+  const out = JSON.parse(prepared.body.toString("utf8")) as Record<string, unknown>;
+  const orig = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+  assert.equal("safeguards" in out, false);
+  assert.equal(JSON.stringify(out).includes("classifier_context"), false);
+  assert.deepEqual(Object.keys(out), Object.keys(orig).filter((k) => k !== "safeguards"));
+  assert.equal(JSON.stringify(out.messages), JSON.stringify(orig.messages));
+  assert.equal(JSON.stringify(out.system), JSON.stringify(orig.system));
+  assert.equal(JSON.stringify(out.tools), JSON.stringify(orig.tools));
+  assert.equal(prepared.headers["anthropic-beta"], "claude-code-20250219, dangerous-tool-use-2026-09-03-extra");
+  assert.equal(prepared.headers["x-custom"], "keep");
+
+  assert.deepEqual(prepared.requestContext, {
+    permission_mode: "auto",
+    rules: { deny: ["sudo *"] },
+  });
+
+  const arrayBeta = prepareAutoModeRequest(raw, {
+    "anthropic-beta": [AUTOMODE_BETA_VALUE, "other-beta"],
+  });
+  assert.equal(arrayBeta.headers["anthropic-beta"], "other-beta");
+  const onlyBeta = prepareAutoModeRequest(raw, { "anthropic-beta": AUTOMODE_BETA_VALUE });
+  assert.equal("anthropic-beta" in onlyBeta.headers, false);
+  const noBeta = prepareAutoModeRequest(raw, { "anthropic-version": "2023-06-01" });
+  assert.equal("anthropic-beta" in noBeta.headers, false);
+});
+
+test("非流式工具扫描：非法 input 与末块 max_tokens 判 truncated，ID 异常标 idInvalid", () => {
+  const scan = collectNonStreamToolUses({
+    stop_reason: "max_tokens",
+    content: [
+      { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } },
+      { type: "tool_use", id: "t2", name: "Bash", input: "bad" },
+      { type: "tool_use", id: "t3", name: "Bash", input: {} },
+    ],
+  });
+  assert.deepEqual(scan.ids, ["t1", "t2", "t3"]);
+  assert.equal(scan.idInvalid, false);
+  assert.deepEqual(scan.evaluable.map((t) => t.id), ["t1"]);
+  assert.deepEqual(scan.preVerdicts, {
+    t2: { type: "unavailable", reason: "truncated" },
+    t3: { type: "unavailable", reason: "truncated" },
+  });
+
+  for (const bad of [undefined, null, [], "s", 123, true]) {
+    const s = collectNonStreamToolUses({
+      content: [{ type: "tool_use", id: "x", name: "Bash", ...(bad === undefined ? {} : { input: bad }) }],
+    });
+    assert.deepEqual(s.evaluable, []);
+    assert.deepEqual(s.preVerdicts, { x: { type: "unavailable", reason: "truncated" } });
+  }
+
+  const dup = collectNonStreamToolUses({
+    content: [
+      { type: "tool_use", id: "dup", name: "A", input: {} },
+      { type: "tool_use", id: "dup", name: "B", input: {} },
+      { type: "tool_use", id: "", name: "C", input: {} },
+    ],
+  });
+  assert.equal(dup.idInvalid, true);
+  assert.deepEqual(dup.ids, ["dup"]);
+});
+
+test("流式工具扫描：partial_json 拼接、非对象 JSON 与末块截断对称处理", () => {
+  const tracker = new ToolUseStreamTracker();
+  tracker.observe({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "a", name: "Bash", input: {} } });
+  tracker.observe({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"command":' } });
+  tracker.observe({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '"ls"}' } });
+  tracker.observe({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "b", name: "Bash", input: {} } });
+  tracker.observe({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "[1,2]" } });
+  tracker.observe({ type: "content_block_start", index: 2, content_block: { type: "text", text: "" } });
+  tracker.observe({ type: "content_block_start", index: 3, content_block: { type: "tool_use", id: "c", name: "Bash", input: {} } });
+  tracker.observe({ type: "content_block_delta", index: 3, delta: { type: "input_json_delta", partial_json: '{"x":' } });
+
+  const scan = tracker.finish("max_tokens");
+  assert.deepEqual(scan.ids, ["a", "b", "c"]);
+  assert.deepEqual(scan.evaluable.map((t) => t.id), ["a"]);
+  assert.deepEqual(scan.preVerdicts, {
+    b: { type: "unavailable", reason: "truncated" },
+    c: { type: "unavailable", reason: "truncated" },
+  });
+
+  const noStartInput = new ToolUseStreamTracker();
+  noStartInput.observe({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "n", name: "Bash" } });
+  assert.equal(noStartInput.finish("tool_use").preVerdicts.n !== undefined, true);
+
+  const emptyInput = new ToolUseStreamTracker();
+  emptyInput.observe({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "e", name: "Bash", input: {} } });
+  assert.deepEqual(emptyInput.finish("tool_use").evaluable, [{ id: "e", name: "Bash", input: {} }]);
+});
+
