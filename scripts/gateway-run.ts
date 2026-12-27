@@ -15,11 +15,16 @@
 import { pathToFileURL } from "node:url";
 
 import type { AdvancedModelEntry, HarborProfile, Provider } from "../core/types.ts";
+import type { GatewayHooks } from "../core/gateway/hooks.ts";
+import { loadSettings } from "../core/settings/index.ts";
+import { createAutoModeHooks } from "../lab/automode/index.ts";
 import { printTable } from "./provider.ts";
 
 /** 命令选项：home 注入（由入口的全局 --home 传入，经 env CLAUDEHARBOR_HOME 生效）。 */
 export interface GatewayRunCommandOptions {
   readonly home?: string;
+  readonly startGateway?: (options: StartGatewayOptions) => Promise<GatewayHandle>;
+  readonly waitForShutdown?: (handle: GatewayHandle) => Promise<void>;
 }
 
 /** startGateway 的选项面（与 core/gateway/0-server 契约对齐，结构类型）。 */
@@ -29,6 +34,7 @@ export interface StartGatewayOptions {
   readonly entries: readonly AdvancedModelEntry[];
   readonly resolveProvider: (providerId: string) => Provider | undefined;
   readonly customHeaders?: Record<string, string>;
+  readonly hooks?: GatewayHooks;
 }
 
 /** startGateway 的返回面：实际绑定端口 + 关闭句柄。 */
@@ -138,14 +144,20 @@ export async function runGatewayRun(
     console.log("网关不可用：core/index 缺少 gateway.startGateway");
     return 0;
   }
+  const startGatewayFn: (o: StartGatewayOptions) => Promise<GatewayHandle> =
+    opts.startGateway ?? gateway.startGateway;
   let handle: GatewayHandle;
   try {
-    handle = await gateway.startGateway({
+    handle = await startGatewayFn({
       port: profile.port,
       token: profile.gatewayToken,
       entries,
       resolveProvider,
       customHeaders: claudeBlock?.readCustomHeaders?.(profile.claude),
+      hooks: createAutoModeHooks({
+        settings: (opts.home === undefined ? loadSettings() : loadSettings(opts.home)).autoMode,
+        resolveProvider: (id) => resolveProvider(id) ?? null,
+      }),
     });
   } catch (err) {
     console.error(`错误：网关启动失败：${err instanceof Error ? err.message : String(err)}`);
@@ -154,6 +166,11 @@ export async function runGatewayRun(
 
   const bound = typeof handle?.port === "number" ? handle.port : profile.port;
   console.log(`网关监听 127.0.0.1:${bound}（Ctrl-C 停止）`);
+
+  if (opts.waitForShutdown !== undefined) {
+    await opts.waitForShutdown(handle);
+    return 0;
+  }
 
   // ⑥ 挂住进程；SIGINT/SIGTERM 时 close() 后退出 0。
   const shutdown = (): void => {
