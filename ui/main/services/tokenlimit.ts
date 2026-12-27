@@ -242,7 +242,8 @@ export class TokenLimitService {
   private clearSafe(profileId: string): boolean {
     const usageFile = readDesktopTokenUsage(this.home);
     if (usageFile !== null) {
-      writeEquivalentTokenUsage(usageFile, 0, undefined, 5);
+      // 清零时用 720h（Desktop 上限）做窗口校验，避免误判过期再移动起点。
+      writeEquivalentTokenUsage(usageFile, 0, undefined, 720);
     }
     return this.setSafe(profileId, null);
   }
