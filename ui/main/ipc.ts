@@ -12,6 +12,7 @@ import type {
   UsageViewQuery,
 } from "../shared/ipc.ts";
 import { loadSettings, saveSettings } from "../../core/settings/index.ts";
+import { clearRemovedProviderAutoMode, parseAutoModeInput } from "../../lab/automode/settings.ts";
 import type { Settings, SettingsSource } from "../../core/settings/index.ts";
 import { resolveUsageSourceRoot } from "../../core/settings/paths.ts";
 import { run, ServiceError } from "./services/errors.ts";
@@ -572,6 +573,9 @@ export function registerCoreIpc(
         core.limitProfiles.remove(limitProfile.entry.id);
         limitService?.remove(limitProfile.entry.id);
       }
+      const current = loadSettings();
+      const nextAutoMode = clearRemovedProviderAutoMode(current.autoMode, providerId);
+      if (nextAutoMode !== current.autoMode) saveSettings({ ...current, autoMode: nextAutoMode });
       return result;
     }),
   );
@@ -646,6 +650,27 @@ export function registerCoreIpc(
         });
       }
       return toSourceDtos(saved);
+    }),
+  );
+  ipcMain.handle(CHANNELS.autoMode.get, () => run(() => loadSettings().autoMode));
+  ipcMain.handle(CHANNELS.autoMode.save, (_event, input: unknown) =>
+    run(() => {
+      const next = parseAutoModeInput(input);
+      if (next.providerId !== null) {
+        let exists = false;
+        try {
+          core.providers.getById(next.providerId);
+          exists = true;
+        } catch {
+          exists = false;
+        }
+        if (!exists) {
+          throw new ServiceError("INVALID_AUTO_MODE", "所选分类器供应商不存在或已被删除，请重新选择。");
+        }
+      }
+      const current = loadSettings();
+      const saved = saveSettings({ ...current, autoMode: next });
+      return saved.autoMode;
     }),
   );
   ipcMain.handle(CHANNELS.dialog.pickDirectory, () =>
