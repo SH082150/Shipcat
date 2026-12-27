@@ -1087,3 +1087,406 @@ test("非流式回退：畸形 JSON 原字节写出、非 JSON content-type 与 
   assert.equal(fx.classifierRequests.length, 0, "畸形/非预期响应均不调用分类器");
 });
 
+interface SseResult {
+  readonly status: number;
+  readonly headers: http.IncomingHttpHeaders;
+  readonly raw: string;
+  readonly complete: boolean;
+  readonly errorOrAborted: boolean;
+  readonly firstToolChunkAt: number;
+  readonly elapsedMs: number;
+}
+
+function requestSse(
+  port: number,
+  body: Record<string, unknown>,
+  options: { onRaw?: (rawSoFar: string, req: http.ClientRequest) => void } = {},
+): Promise<SseResult> {
+  return new Promise((resolve) => {
+    const startedAt = Date.now();
+    const raw = Buffer.from(JSON.stringify(body), "utf8");
+    let text = "";
+    let firstToolChunkAt = 0;
+    let errorOrAborted = false;
+    let settled = false;
+    const req = http.request({
+      host: "127.0.0.1",
+      port,
+      path: "/v1/messages",
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": "tok",
+        "anthropic-beta": AUTOMODE_BETA_VALUE,
+        "content-length": String(raw.length),
+      },
+    }, (res) => {
+      res.on("data", (chunk: Buffer) => {
+        text += chunk.toString("utf8");
+        if (firstToolChunkAt === 0 && text.includes('"content_block_start"') && text.includes('"tool_use"')) {
+          firstToolChunkAt = Date.now();
+        }
+        options.onRaw?.(text, req);
+      });
+      res.on("aborted", () => { errorOrAborted = true; });
+      res.on("error", () => { errorOrAborted = true; });
+      res.on("end", () => { errorOrAborted = false; });
+      res.on("close", () => {
+        if (settled) return;
+        settled = true;
+        resolve({
+          status: res.statusCode ?? 0,
+          headers: res.headers,
+          raw: text,
+          complete: res.complete,
+          errorOrAborted: errorOrAborted || res.destroyed,
+          firstToolChunkAt,
+          elapsedMs: Date.now() - startedAt,
+        });
+      });
+    });
+    req.on("error", () => { errorOrAborted = true; });
+    req.end(raw);
+  });
+}
+
+function sseBlock(eventName: string, payload: unknown, crlf = false): string {
+  const sep = crlf ? "\r\n" : "\n";
+  return `event: ${eventName}${sep}data: ${JSON.stringify(payload)}${sep}${sep}`;
+}
+
+function sseToolPrefix(toolId = "sse_tool_1", partial = '{"command":"ls"}'): string {
+  return (
+    sseBlock("message_start", {
+      type: "message_start",
+      message: { id: "msg_sse", type: "message", role: "assistant", model: "upstream-real-name", content: [], usage: { input_tokens: 5, output_tokens: 1 } },
+    }) +
+    sseBlock("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }) +
+    sseBlock("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: '子串 message_start 和 "model" 不应误改' } }) +
+    sseBlock("content_block_start", { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: toolId, name: "Bash", input: {} } }) +
+    sseBlock("content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: partial } })
+  );
+}
+
+test("SSE 边下边发：前序事件在 message_delta 前到达，尾帧注入一次且顺序/字段正确", async (t) => {
+  let finalSentAt = 0;
+  let classifierArrivedAt = 0;
+  const textBlockRaw = sseBlock("content_block_delta", {
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "text_delta", text: '子串 message_start 和 "model" 不应误改' },
+  });
+  const nonFinalDeltaRaw = sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: null, stop_sequence: null }, usage: { output_tokens: 2 } });
+  const fx = await startGatewayFixture(
+    {},
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" });
+      const prefix = sseToolPrefix("sse_tool_1", '{"command":');
+      // 拆成跨 TCP chunk 的两段 partial_json
+      const mid = prefix.indexOf('{"command":');
+      const a = prefix.slice(0, mid + 5);
+      const b = prefix.slice(mid + 5) + sseBlock("content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '"ls"}' } });
+      res.write(a);
+      res.write(nonFinalDeltaRaw);
+      setTimeout(() => res.write(b), 15);
+      setTimeout(() => {
+        finalSentAt = Date.now();
+        res.write(sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null, safeguard_results: [{ bogus: 1 }] }, usage: { output_tokens: 42 } }));
+        res.write(": keep-alive\n\n");
+        res.write(sseBlock("ping", { type: "ping" }));
+        res.write(sseBlock("message_stop", { type: "message_stop" }));
+        res.end();
+      }, 160);
+    },
+    (_body, res) => {
+      classifierArrivedAt = Date.now();
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(anthropicTextResponse('{"verdicts":{"sse_tool_1":{"flagged":false}}}'));
+      }, 40);
+    },
+  );
+  t.after(() => fx.close());
+
+  const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+  assert.equal(r.status, 200);
+  assert.equal(r.complete, true);
+  assert.equal(r.headers["content-length"], undefined);
+  assert.ok(r.firstToolChunkAt > 0 && r.firstToolChunkAt < finalSentAt, `前序事件应提前到达：${r.firstToolChunkAt} vs ${finalSentAt}`);
+  assert.ok(classifierArrivedAt >= finalSentAt, "收到最终 message_delta 才启动分类");
+  assert.ok(r.raw.includes(textBlockRaw), "文本内容含 message_start/model 子串不得被改写");
+  assert.ok(r.raw.includes(nonFinalDeltaRaw), "非终止 message_delta（stop_reason:null）必须原样转发且不注入");
+  assert.ok(r.raw.includes('"model":"alias-main"'), "message_start 的 model 回写别名");
+  assert.equal((r.raw.match(/safeguard_results/g) ?? []).length, 1, "safeguard_results 只出现一次且覆盖上游脏值");
+  assert.equal(r.raw.includes(": keep-alive\n\n"), true, "注释块原样保留");
+  const deltaIdx = r.raw.indexOf("safeguard_results");
+  const stopIdx = r.raw.indexOf('"type":"message_stop"');
+  const pingIdx = r.raw.indexOf('"type":"ping"');
+  assert.ok(deltaIdx > 0 && pingIdx > deltaIdx && stopIdx > pingIdx, "尾帧顺序 message_delta → ping → message_stop");
+  const blocks = r.raw.split("\n\n").filter((b) => b.includes('"safeguard_results"'));
+  const dataLine = blocks[0]!.split("\n").find((l) => l.startsWith("data:"))!;
+  const finalEvent = JSON.parse(dataLine.slice(5)) as any;
+  assert.equal(finalEvent.delta.stop_reason, "tool_use");
+  assert.equal(finalEvent.delta.stop_sequence, null);
+  assert.deepEqual(finalEvent.usage, { output_tokens: 42 });
+  assert.deepEqual(finalEvent.delta.safeguard_results, [{
+    type: "dangerous_tool_use",
+    status: { type: "available", tool_uses: { sse_tool_1: { type: "evaluated", outcome: "not_flagged" } } },
+  }]);
+});
+
+test("SSE CRLF、注释、多行 data 与未换行尾部残余字节均不丢失", async (t) => {
+  const comment = ": keep-alive\r\n\r\n";
+  const multiData = 'event: ping\r\ndata: {"type":"ping",\r\ndata: "x":1}\r\n\r\n';
+  const fx = await startGatewayFixture(
+    {},
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(comment + sseBlock("message_start", { type: "message_start", message: { model: "upstream-real-name" } }, true));
+      res.write(sseBlock("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "cr_1", name: "Bash", input: {} } }, true));
+      res.write(multiData);
+      res.write(sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } }, true));
+      res.write(sseBlock("message_stop", { type: "message_stop" }, true));
+      res.write("data: trailing-tail");
+      res.end();
+    },
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(anthropicTextResponse('{"verdicts":{"cr_1":{"flagged":false}}}'));
+    },
+  );
+  t.after(() => fx.close());
+  const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+  assert.equal(r.complete, true);
+  assert.ok(r.raw.includes(comment));
+  assert.ok(r.raw.includes(multiData), "多行 data 原字节转发");
+  assert.ok(r.raw.includes("\r\ndata: "));
+  assert.ok(r.raw.endsWith("data: trailing-tail"));
+  assert.ok(r.raw.indexOf("safeguard_results") > 0 && r.raw.indexOf("safeguard_results") < r.raw.indexOf('"message_stop"'));
+});
+
+test("SSE 尾帧超过 1 MiB：不伪造最终 message_delta/message_stop，销毁连接并取消慢分类器", async (t) => {
+  let classifierArrivedAt = 0;
+  let classifierPrematureCloseAt = 0;
+  const fx = await startGatewayFixture(
+    { timeoutMs: 30_000 },
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(sseToolPrefix("ov_tool", '{"command":"ls"}'));
+      res.write(sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } }));
+      res.write(sseBlock("ping", { type: "ping" }));
+      setTimeout(() => {
+        if (res.destroyed) return;
+        for (let i = 0; i < 20; i += 1) {
+          res.write(sseBlock("ping", { type: "ping", pad: "x".repeat(64 * 1024) }));
+        }
+        res.end();
+      }, 60);
+    },
+    (_body, res) => {
+      classifierArrivedAt = Date.now();
+      res.on("close", () => {
+        if (!res.writableEnded) classifierPrematureCloseAt = Date.now();
+      });
+      setTimeout(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(anthropicTextResponse('{"verdicts":{"ov_tool":{"flagged":false}}}'));
+        }
+      }, 10_000).unref();
+    },
+  );
+  t.after(() => fx.close());
+  const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+  assert.equal(r.status, 200);
+  assert.equal(r.complete, false);
+  assert.equal(r.raw.includes("safeguard_results"), false);
+  assert.equal(r.raw.includes('"message_stop"'), false);
+  await delay(50);
+  assert.ok(classifierArrivedAt > 0, "最终 message_delta 后立即启动分类");
+  assert.ok(classifierPrematureCloseAt > classifierArrivedAt && classifierPrematureCloseAt - classifierArrivedAt < 2000, `分类连接应提前断开：${classifierPrematureCloseAt - classifierArrivedAt}`);
+});
+
+test("SSE 超时/分类器 500/上游提前断流/客户端中途取消均 fail-closed", async (t) => {
+  await t.test("分类器超时：HTTP 200 最终 message_delta 带 unavailable(timeout) 且 message_stop 正常", async () => {
+    const fx = await startGatewayFixture(
+      { timeoutMs: 500 },
+      (_body, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(sseToolPrefix("to_1", '{"command":"ls"}') + sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } }) + sseBlock("message_stop", { type: "message_stop" }));
+      },
+      (_b, res) => {
+        setTimeout(() => {
+          if (!res.writableEnded && !res.destroyed) {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(anthropicTextResponse('{"verdicts":{"to_1":{"flagged":false}}}'));
+          }
+        }, 2000).unref();
+      },
+    );
+    try {
+      const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+      assert.equal(r.status, 200);
+      assert.equal(r.complete, true);
+      assert.ok(r.elapsedMs < 1500, `耗时 ${r.elapsedMs}`);
+      assert.ok(r.raw.includes('"reason":"timeout"'));
+      assert.ok(r.raw.includes('"message_stop"'));
+    } finally {
+      await fx.close();
+    }
+  });
+
+  await t.test("分类器 HTTP 500 → unavailable(error)，SSE 正常结束", async () => {
+    const fx = await startGatewayFixture(
+      {},
+      (_body, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(sseToolPrefix("e_1", '{"command":"ls"}') + sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } }) + sseBlock("message_stop", { type: "message_stop" }));
+      },
+      (_b, res) => { res.writeHead(500); res.end("classifier down"); },
+    );
+    try {
+      const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+      assert.equal(r.status, 200);
+      assert.equal(r.complete, true);
+      assert.ok(r.raw.includes('"reason":"error"'));
+      assert.ok(r.raw.includes('"message_stop"'));
+    } finally {
+      await fx.close();
+    }
+  });
+
+  await t.test("上游在最终 message_delta 前断流：不伪造 message_delta 或 safeguard_results", async () => {
+    const fx = await startGatewayFixture(
+      {},
+      (_body, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(sseToolPrefix("up_end", '{"command":"ls"}'));
+      },
+      (_b, res) => { res.writeHead(200); res.end("{}"); },
+    );
+    try {
+      const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+      assert.equal(r.raw.includes("message_delta"), false);
+      assert.equal(r.raw.includes("safeguard_results"), false);
+      assert.equal(fx.classifierRequests.length, 0);
+    } finally {
+      await fx.close();
+    }
+  });
+
+  await t.test("Desktop 在分类器运行期间断开 → input.signal 桥接取消在途分类请求", async () => {
+    let classifierClosedEarly = 0;
+    let classifierArrived = 0;
+    const fx = await startGatewayFixture(
+      { timeoutMs: 30_000 },
+      (_body, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end(sseToolPrefix("c_1", '{"command":"ls"}') + sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } }));
+      },
+      (_b, res) => {
+        classifierArrived = Date.now();
+        res.on("close", () => {
+          if (!res.writableEnded) classifierClosedEarly = Date.now();
+        });
+      },
+    );
+    try {
+      const body = requestWithSafeguards([{ role: "user", content: "go" }], { stream: true });
+      const raw = Buffer.from(JSON.stringify(body), "utf8");
+      await new Promise<void>((resolve) => {
+        const req = http.request({
+          host: "127.0.0.1",
+          port: fx.gateway.port,
+          path: "/v1/messages",
+          method: "POST",
+          headers: { "content-type": "application/json", "x-api-key": "tok", "anthropic-beta": AUTOMODE_BETA_VALUE, "content-length": String(raw.length) },
+        }, (res) => {
+          res.on("data", () => {});
+          res.on("error", () => {});
+        });
+        req.on("error", () => {});
+        req.on("close", () => resolve());
+        req.end(raw);
+        setTimeout(() => req.destroy(), 150);
+      });
+      await delay(100);
+      assert.ok(classifierArrived > 0 && classifierClosedEarly >= classifierArrived, `分类器应在请求发出后很快被取消：${classifierArrived} → ${classifierClosedEarly}`);
+      assert.ok(classifierClosedEarly - classifierArrived < 1500);
+    } finally {
+      await fx.close();
+    }
+  });
+});
+
+test("SSE 尾帧未换行残余超 1 MiB 且上游不 end：在 upstream end 前断连并取消慢分类器", async (t) => {
+  let upstreamEndCalledByUs = false;
+  let upstreamClosedBeforeEnd = false;
+  let classifierArrivedAt = 0;
+  let classifierClosedEarlyAt = 0;
+  let upstreamRes: ServerResponse | undefined;
+  const fx = await startGatewayFixture(
+    { timeoutMs: 30_000 },
+    (_body, res) => {
+      upstreamRes = res;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(sseToolPrefix("pend_tool", '{"command":"ls"}'));
+      res.write(sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } }));
+      res.on("close", () => {
+        if (!res.writableEnded && !upstreamEndCalledByUs) upstreamClosedBeforeEnd = true;
+      });
+      const fallback = setTimeout(() => {
+        if (!res.destroyed && !res.writableEnded) {
+          upstreamEndCalledByUs = true;
+          res.end();
+        }
+      }, 300);
+      res.on("close", () => clearTimeout(fallback));
+    },
+    (_body, res) => {
+      classifierArrivedAt = Date.now();
+      res.on("close", () => {
+        if (!res.writableEnded) classifierClosedEarlyAt = Date.now();
+      });
+      setTimeout(() => {
+        if (upstreamRes && !upstreamRes.destroyed) {
+          upstreamRes.write(Buffer.alloc(1024 * 1024, 0x78));
+        }
+      }, 20).unref();
+    },
+  );
+  t.after(() => fx.close());
+  const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+  await delay(50);
+  assert.equal(r.status, 200);
+  assert.equal(r.complete, false);
+  assert.equal(r.raw.includes("safeguard_results"), false);
+  assert.ok(classifierArrivedAt > 0, "分类器已启动");
+  assert.equal(upstreamClosedBeforeEnd, true, "必须在 upstream end 之前因残余超限主动断连");
+  assert.ok(
+    classifierClosedEarlyAt > classifierArrivedAt && classifierClosedEarlyAt - classifierArrivedAt < 2000,
+    `分类器连接应被取消：${classifierClosedEarlyAt - classifierArrivedAt}`,
+  );
+});
+
+test("SSE 尾帧精确 1 MiB（含未换行残余）正常结束并注入", async (t) => {
+  const deltaRaw = sseBlock("message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } });
+  const remainderLen = 1024 * 1024 - Buffer.byteLength(deltaRaw);
+  const fx = await startGatewayFixture(
+    {},
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(sseToolPrefix("exact_1m", '{"command":"ls"}') + deltaRaw + "x".repeat(remainderLen));
+    },
+    (_body, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(anthropicTextResponse('{"verdicts":{"exact_1m":{"flagged":false}}}'));
+    },
+  );
+  t.after(() => fx.close());
+  const r = await requestSse(fx.gateway.port, requestWithSafeguards([{ role: "user", content: "go" }], { stream: true }));
+  assert.equal(r.complete, true);
+  assert.equal((r.raw.match(/safeguard_results/g) ?? []).length, 1);
+  assert.ok(r.raw.includes('"outcome":"not_flagged"'));
+  assert.ok(r.raw.endsWith("x".repeat(remainderLen)));
+});

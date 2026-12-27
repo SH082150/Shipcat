@@ -56,4 +56,4 @@ export {
 } from "./prompt.ts";
 export { classifyToolUses, resolveVerdicts } from "./classifier.ts";
 export type { ClassifyHttpOptions, ClassifyInput, ResolveVerdictsDeps } from "./classifier.ts";
-export { createAutoModeReplyHandler, replyAutomodeJson } from "./reply.ts";
+export { createAutoModeReplyHandler, replyAutomodeEventStream, replyAutomodeJson } from "./reply.ts";
