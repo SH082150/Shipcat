@@ -134,6 +134,10 @@ contextBridge.exposeInMainWorld("claudeHarbor", {
     get: () => invoke(CHANNELS.tokenLimit.get),
     save: (input: unknown) => invoke(CHANNELS.tokenLimit.save, input),
   },
+  autoMode: {
+    get: () => invoke(CHANNELS.autoMode.get),
+    save: (input: unknown) => invoke(CHANNELS.autoMode.save, input),
+  },
   dialog: {
     pickDirectory: () => invoke(CHANNELS.dialog.pickDirectory),
   },

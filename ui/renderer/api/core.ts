@@ -10,6 +10,7 @@ import type {
   AppResult,
   CoreBridge,
   TokenLimitSettingsDto,
+  AutoModeSettingsDto,
   GatewayStatus,
   LimitProfileDetailDto,
   LimitProfileInputDto,
@@ -140,6 +141,12 @@ export const tokenLimitApi = {
   get: (): Promise<TokenLimitSettingsDto> => unwrap(bridge().tokenLimit.get()),
   save: (input: TokenLimitSettingsDto): Promise<TokenLimitSettingsDto> =>
     unwrap(bridge().tokenLimit.save(input)),
+};
+
+export const autoModeApi = {
+  get: (): Promise<AutoModeSettingsDto> => unwrap(bridge().autoMode.get()),
+  save: (input: AutoModeSettingsDto): Promise<AutoModeSettingsDto> =>
+    unwrap(bridge().autoMode.save(input)),
 };
 
 export const overviewApi = { get: (): Promise<OverviewData> => unwrap(bridge().overview.get()) };

@@ -358,6 +358,13 @@ export interface TokenLimitSettingsDto {
   readonly warningPercent: number;
 }
 
+export interface AutoModeSettingsDto {
+  readonly enabled: boolean;
+  readonly providerId: string | null;
+  readonly model: string;
+  readonly timeoutMs: number;
+}
+
 /** 用量采集来源（设置页「用量」章节使用）。 */
 export interface UsageSourceDto {
   readonly id: string;
@@ -436,6 +443,10 @@ export const CHANNELS = {
     get: "claude-harbor:token-limit:get",
     save: "claude-harbor:token-limit:save",
   },
+  autoMode: {
+    get: "claude-harbor:auto-mode:get",
+    save: "claude-harbor:auto-mode:save",
+  },
   dialog: {
     pickDirectory: "claude-harbor:dialog:pick-directory",
   },
@@ -505,6 +516,10 @@ export interface CoreBridge {
   readonly tokenLimit: {
     get(): Promise<AppResult<TokenLimitSettingsDto>>;
     save(input: TokenLimitSettingsDto): Promise<AppResult<TokenLimitSettingsDto>>;
+  };
+  readonly autoMode: {
+    get(): Promise<AppResult<AutoModeSettingsDto>>;
+    save(input: AutoModeSettingsDto): Promise<AppResult<AutoModeSettingsDto>>;
   };
   readonly dialog: {
     pickDirectory(): Promise<AppResult<string | null>>;
