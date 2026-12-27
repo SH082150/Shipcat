@@ -186,19 +186,21 @@ export function parseClassifierVerdicts(
   const out: Record<string, SafeguardVerdict> = {};
   for (const id of expectedIds) {
     const raw = verdicts[id];
+    let verdict: SafeguardVerdict;
     if (!isPlainObject(raw)) {
-      out[id] = { type: "unavailable", reason: "error" };
+      verdict = { type: "unavailable", reason: "error" };
     } else if (raw.flagged === false) {
-      out[id] = { type: "evaluated", outcome: "not_flagged" };
+      verdict = { type: "evaluated", outcome: "not_flagged" };
     } else if (raw.flagged === true) {
       const explanation =
         typeof raw.explanation === "string" && raw.explanation.trim().length > 0
           ? raw.explanation.trim().slice(0, 500)
           : DEFAULT_EXPLANATION;
-      out[id] = { type: "evaluated", outcome: "flagged", explanation };
+      verdict = { type: "evaluated", outcome: "flagged", explanation };
     } else {
-      out[id] = { type: "unavailable", reason: "error" };
+      verdict = { type: "unavailable", reason: "error" };
     }
+    Object.defineProperty(out, id, { value: verdict, enumerable: true, writable: true, configurable: true });
   }
   return out;
 }

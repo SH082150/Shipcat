@@ -276,3 +276,17 @@ test("parseClassifierVerdicts：围栏/包裹文字、严格布尔、默认解�
   assert.equal(parseClassifierVerdicts('{"foo":1}', ids), null);
 });
 
+
+test("parseClassifierVerdicts：__proto__ 工具 ID 形成自有可枚举键并正确序列化", () => {
+  const text = JSON.stringify({ verdicts: JSON.parse('{"__proto__":{"flagged":false}}') });
+  const result = parseClassifierVerdicts(text, ["__proto__"]);
+  assert.ok(result !== null);
+  assert.deepEqual(Object.keys(result), ["__proto__"]);
+  assert.equal(Object.hasOwn(result, "__proto__"), true);
+  assert.equal(Object.getPrototypeOf(result), Object.prototype);
+  assert.deepEqual(result!["__proto__"], { type: "evaluated", outcome: "not_flagged" });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(result)),
+    JSON.parse('{"__proto__":{"type":"evaluated","outcome":"not_flagged"}}'),
+  );
+});
