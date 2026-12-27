@@ -81,6 +81,7 @@ function settingsFor(root: string | null): Settings {
     statusLine: { enabled: false },
     tokenLimit: { enabled: false, warningPercent: 75 },
     quota: { selectedLimitProfileId: null },
+    autoMode: { enabled: false, providerId: null, model: "", timeoutMs: 30000 },
   };
 }
 
@@ -281,6 +282,7 @@ test("用量入库：两个来源指向同一文件只产生一条事件、两�
       statusLine: { enabled: false },
       tokenLimit: { enabled: false, warningPercent: 75 },
       quota: { selectedLimitProfileId: null },
+    autoMode: { enabled: false, providerId: null, model: "", timeoutMs: 30000 },
     };
     const service = createService(fx.home, settings);
     const summary = await service.syncNow();

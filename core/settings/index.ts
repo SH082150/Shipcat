@@ -37,6 +37,17 @@ export interface QuotaPageSettings {
   readonly selectedLimitProfileId: string | null;
 }
 
+export const AUTO_MODE_TIMEOUT_MIN_MS = 500;
+export const AUTO_MODE_TIMEOUT_MAX_MS = 60_000;
+export const AUTO_MODE_TIMEOUT_DEFAULT_MS = 30_000;
+
+export interface AutoModeSettings {
+  readonly enabled: boolean;
+  readonly providerId: string | null;
+  readonly model: string;
+  readonly timeoutMs: number;
+}
+
 export interface Settings {
   readonly version: 1;
   readonly usage: {
@@ -45,6 +56,7 @@ export interface Settings {
   readonly statusLine: StatusLineSettings;
   readonly tokenLimit: TokenLimitSettings;
   readonly quota: QuotaPageSettings;
+  readonly autoMode: AutoModeSettings;
 }
 
 export const DEFAULT_SOURCE: SettingsSource = {
@@ -66,6 +78,12 @@ export function defaultSettings(): Settings {
     statusLine: { enabled: false },
     tokenLimit: { enabled: false, warningPercent: TOKEN_LIMIT_WARNING_DEFAULT },
     quota: { selectedLimitProfileId: null },
+    autoMode: {
+      enabled: false,
+      providerId: null,
+      model: "",
+      timeoutMs: AUTO_MODE_TIMEOUT_DEFAULT_MS,
+    },
   };
 }
 
@@ -145,6 +163,26 @@ function normalizeQuota(value: unknown): QuotaPageSettings {
   };
 }
 
+function normalizeAutoMode(value: unknown): AutoModeSettings {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { enabled: false, providerId: null, model: "", timeoutMs: AUTO_MODE_TIMEOUT_DEFAULT_MS };
+  }
+  const record = value as Record<string, unknown>;
+  const providerId =
+    typeof record.providerId === "string" && record.providerId.trim().length > 0
+      ? record.providerId.trim()
+      : null;
+  const model = typeof record.model === "string" ? record.model.trim() : "";
+  const timeoutMs =
+    typeof record.timeoutMs === "number" &&
+    Number.isInteger(record.timeoutMs) &&
+    record.timeoutMs >= AUTO_MODE_TIMEOUT_MIN_MS &&
+    record.timeoutMs <= AUTO_MODE_TIMEOUT_MAX_MS
+      ? record.timeoutMs
+      : AUTO_MODE_TIMEOUT_DEFAULT_MS;
+  return { enabled: record.enabled === true, providerId, model, timeoutMs };
+}
+
 /** 把任意 JSON 归一成合法配置；各章节独立回落，互不擦除。 */
 export function normalizeSettings(value: unknown): Settings {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -157,6 +195,7 @@ export function normalizeSettings(value: unknown): Settings {
     statusLine: normalizeStatusLine(raw.statusLine),
     tokenLimit: normalizeTokenLimit(raw.tokenLimit),
     quota: normalizeQuota(raw.quota),
+    autoMode: normalizeAutoMode(raw.autoMode),
   };
 }
 
