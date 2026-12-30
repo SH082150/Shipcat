@@ -1,8 +1,9 @@
 /**
  * 3-route-out — 替换去程：旅程的决策中心，"假名→真身"翻译 + 出站报文组装。
  *
- * 请求体只改 `model` 一个字段，其余逐字节不动；托管头由本层重建或丢弃，
- * 其余 anthropic-* / x-claude-code-* 头原样透传。查无路由 404，供应商不
+ * 请求体默认把 `model` 改为 upstreamModel；当 speed === "fast" 且目标配置非空
+ * fastUpstreamModel 时改用该 Fast 上游模型并删除 `speed`，其余字段不动。托管头
+ * 由本层重建或丢弃，其余 anthropic-* / x-claude-code-* 头原样透传。查无路由 404，供应商不
  * 健全 502（不向上游发任何字节）。运行期只读路由表，零文件 IO。
  */
 
@@ -27,6 +28,8 @@ export interface RouteTarget {
   readonly authScheme: "x-api-key" | "bearer";
   readonly apiKey: string;
   readonly upstreamModel: string;
+  /** 独立 Fast 上游模型 ID：仅非空字符串时装载；请求 speed === "fast" 时替换 model 并删 speed。 */
+  readonly fastUpstreamModel?: string;
   readonly providerHeaders?: Readonly<Record<string, string>>;
 }
 
@@ -38,6 +41,7 @@ export interface RouteEntry {
   readonly name: string;
   readonly provider: string;
   readonly upstreamModel: string;
+  readonly fastUpstreamModel?: string;
 }
 
 /** 请求期输入：1-receive 的已读请求体。 */
@@ -101,6 +105,9 @@ export function buildRoutes(
       authScheme: provider.inferenceGatewayAuthScheme,
       apiKey: provider.inferenceGatewayApiKey,
       upstreamModel: entry.upstreamModel,
+      ...(typeof entry.fastUpstreamModel === "string" && entry.fastUpstreamModel.trim().length > 0
+        ? { fastUpstreamModel: entry.fastUpstreamModel.trim() }
+        : {}),
       ...(provider.inferenceGatewayHeaders === undefined
         ? {}
         : { providerHeaders: provider.inferenceGatewayHeaders }),
@@ -146,7 +153,15 @@ export function planUpstream(
     throw new GatewayError(502, "api_error", `模型 ${alias} 的供应商密钥为空，请检查供应商配置`);
   }
 
-  const rewritten = { ...parsed, model: target.upstreamModel };
+  const useFastMapping =
+    parsed.speed === "fast" &&
+    typeof target.fastUpstreamModel === "string" &&
+    target.fastUpstreamModel.length > 0;
+  const targetModel = useFastMapping ? (target.fastUpstreamModel as string) : target.upstreamModel;
+  const rewritten: Record<string, unknown> = { ...parsed, model: targetModel };
+  if (useFastMapping) {
+    delete rewritten.speed;
+  }
   const body = Buffer.from(JSON.stringify(rewritten), "utf8");
   const url =
     target.baseUrl.replace(/\/+$/, "") + endpoint + normalizeQuery(originalQuery);

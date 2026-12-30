@@ -365,3 +365,118 @@ test("GatewayError 走 errors 模块的信封出口（§6 格式）", () => {
     error: { type: "not_found_error", message: "没有模型 X 的路由" },
   }));
 });
+
+test("Fast 去程：原生 speed=fast 且无映射时透传 upstreamModel 与 speed，requestModel 仍为别名", () => {
+  const plan = planUpstream(
+    makeTable(),
+    msg({ ...BASE_BODY, speed: "fast" }),
+    { "anthropic-beta": "fast-mode-2026-02-01" },
+    "/v1/messages",
+    "",
+  );
+  const sent = JSON.parse(plan.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(sent.model, "deepseek-chat");
+  assert.equal(sent.speed, "fast");
+  assert.equal(plan.requestModel, "claude-sonnet-main");
+  assert.equal(plan.headers["anthropic-beta"], "fast-mode-2026-02-01");
+});
+
+test("Fast 去程：命中 fastUpstreamModel 时换模型、删 speed，保留其余字段/beta/query 并重算 content-length", () => {
+  const entries = [
+    {
+      name: "claude-sonnet-main",
+      provider: "u-1",
+      upstreamModel: "deepseek-chat",
+      fastUpstreamModel: "  deepseek-fast  ",
+      supportsFastMode: false,
+    },
+  ];
+  const table = buildRoutes(entries, resolveProvider);
+  const target = table.get("claude-sonnet-main");
+  assert.equal(target?.fastUpstreamModel, "deepseek-fast", "buildRoutes 统一存 trim 后的值");
+  assert.ok(!("supportsFastMode" in (target ?? {})), "RouteTarget 不携带 supportsFastMode");
+
+  const plan = planUpstream(
+    table,
+    msg({ ...BASE_BODY, speed: "fast" }),
+    { "anthropic-beta": "fast-mode-2026-02-01,other-beta", "content-length": "1" },
+    "/v1/messages",
+    "?beta=true",
+  );
+  assert.equal(plan.url, "https://api.deepseek.com/anthropic/v1/messages?beta=true");
+  assert.equal(plan.requestModel, "claude-sonnet-main");
+  const sent = JSON.parse(plan.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(sent.model, "deepseek-fast");
+  assert.ok(!("speed" in sent), "命中 Fast ID 映射后 speed 键必须不存在");
+  const { model: _m, ...sentRest } = sent;
+  const { model: _a, ...baseRest } = BASE_BODY;
+  assert.deepEqual(sentRest, baseRest, "messages/max_tokens/system/stream/thinking 等全部保留");
+  assert.equal(Number(plan.headers["content-length"]), plan.body.length);
+  assert.equal(Number(plan.headers["content-length"]), Buffer.byteLength(JSON.stringify(sent)));
+  assert.equal(plan.headers["anthropic-beta"], "fast-mode-2026-02-01,other-beta");
+
+  const countTokens = planUpstream(
+    table,
+    msg({ ...BASE_BODY, speed: "fast" }),
+    {},
+    "/v1/messages/count_tokens",
+    "",
+  );
+  const countSent = JSON.parse(countTokens.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(countTokens.url, "https://api.deepseek.com/anthropic/v1/messages/count_tokens");
+  assert.equal(countSent.model, "deepseek-fast");
+  assert.ok(!("speed" in countSent), "count_tokens 与 messages 共用同一去程规则");
+  assert.equal(countTokens.requestModel, "claude-sonnet-main");
+});
+
+test("Fast 去程：非 fast speed、非精确 fast 值、空/空白映射均不触发替换", () => {
+  const fastTable = buildRoutes(
+    [
+      {
+        name: "claude-sonnet-main",
+        provider: "u-1",
+        upstreamModel: "deepseek-chat",
+        fastUpstreamModel: "deepseek-fast",
+      },
+    ],
+    resolveProvider,
+  );
+
+  for (const value of ["standard", "other", "FAST", " fast", true]) {
+    const plan = planUpstream(
+      fastTable,
+      msg({ ...BASE_BODY, speed: value }),
+      {},
+      "/v1/messages",
+      "",
+    );
+    const sent = JSON.parse(plan.body.toString("utf8")) as Record<string, unknown>;
+    assert.equal(sent.model, "deepseek-chat", `speed=${String(value)} 不应换 Fast 模型`);
+    assert.equal(sent.speed, value, "未命中映射时 speed 原值保留");
+  }
+
+  const noSpeed = planUpstream(fastTable, msg(BASE_BODY), {}, "/v1/messages", "");
+  const noSpeedBody = JSON.parse(noSpeed.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(noSpeedBody.model, "deepseek-chat");
+  assert.ok(!("speed" in noSpeedBody), "原本无 speed 时不因配置 fastUpstreamModel 而补写");
+
+  const emptyTarget = {
+    providerName: "u-1",
+    baseUrl: "https://api.deepseek.com/anthropic",
+    authScheme: "x-api-key" as const,
+    apiKey: "sk-key",
+    upstreamModel: "deepseek-chat",
+    fastUpstreamModel: "",
+  };
+  const emptyTable: RouteTable = new Map([["claude-sonnet-main", emptyTarget]]);
+  const emptyPlan = planUpstream(emptyTable, msg({ ...BASE_BODY, speed: "fast" }), {}, "/v1/messages", "");
+  const emptyBody = JSON.parse(emptyPlan.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(emptyBody.model, "deepseek-chat", "直接构造 RouteTarget 空字符串不触发映射");
+  assert.equal(emptyBody.speed, "fast");
+
+  const wsTable = buildRoutes(
+    [{ name: "claude-sonnet-main", provider: "u-1", upstreamModel: "deepseek-chat", fastUpstreamModel: "   " }],
+    resolveProvider,
+  );
+  assert.ok(!("fastUpstreamModel" in (wsTable.get("claude-sonnet-main") ?? {})), "buildRoutes 忽略纯空白映射");
+});
