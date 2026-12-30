@@ -1596,7 +1596,7 @@ function updateUserAvatar(avatar: string): void {
   renderSidebarView();
 }
 
-function readModelForm(scope: HTMLElement): ModelInput {
+function readModelForm(scope: HTMLElement, mode?: "standard" | "advanced"): ModelInput {
   const input = (field: string): HTMLInputElement | HTMLSelectElement | null =>
     scope.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-field="${field}"]`);
   const checked = (field: string): boolean =>
@@ -1614,7 +1614,8 @@ function readModelForm(scope: HTMLElement): ModelInput {
     maxEffort: input("maxEffort")?.value || undefined,
     provider: input("provider")?.value || undefined,
     upstreamModel: input("upstreamModel")?.value.trim() || undefined,
-    fastUpstreamModel: input("fastUpstreamModel")?.value.trim() || undefined,
+    fastUpstreamModel:
+      mode === "standard" ? undefined : input("fastUpstreamModel")?.value.trim() || undefined,
   };
 }
 
@@ -1634,7 +1635,7 @@ async function submitProfileForm(creating: boolean): Promise<void> {
           | "bearer"
           | undefined) ?? "bearer";
       const models = [...page.querySelectorAll<HTMLElement>('[data-role="profile-add-model-entry"]')].map(
-        readModelForm,
+        (entry) => readModelForm(entry, mode),
       );
       const created = await profilesApi.create({
         name,
@@ -1651,8 +1652,9 @@ async function submitProfileForm(creating: boolean): Promise<void> {
     const profileId = route.detailId;
     const page = workspace.querySelector<HTMLElement>('[data-role="page-profile-detail"]');
     if (!profileId || !page) return;
+    const mode = page.dataset.mode === "advanced" ? "advanced" : "standard";
     const newModels = [...page.querySelectorAll<HTMLElement>('[data-role="profile-add-model-entry"]')].map(
-      readModelForm,
+      (entry) => readModelForm(entry, mode),
     );
     if (newModels.some((model) => model.name.length === 0)) {
       showFloatingNotice({ title: "请填写模型 ID", tone: "danger" });
@@ -1691,7 +1693,7 @@ async function submitProfileForm(creating: boolean): Promise<void> {
     for (const item of workspace.querySelectorAll<HTMLElement>('[data-role="model-item"]')) {
       const previousName = item.dataset.originalName;
       if (!previousName) continue;
-      const model = readModelForm(item);
+      const model = readModelForm(item, mode);
       await profilesApi.updateModel(profileId, previousName, model);
     }
     for (const model of newModels) {
@@ -2020,7 +2022,8 @@ function appendDetailModelEntry(): void {
   if (!pageElement || !list) return;
   list.querySelector<HTMLElement>(".profile-models-empty")?.closest<HTMLElement>(".profiles-gutter")?.remove();
   const index = list.children.length;
-  list.insertAdjacentHTML("beforeend", renderAddModelEntry(index, language, profileProviderCache));
+  const mode = pageElement.dataset.mode === "advanced" ? "advanced" : "standard";
+  list.insertAdjacentHTML("beforeend", renderAddModelEntry(index, language, profileProviderCache, mode));
   syncModelCount(pageElement);
   list
     .querySelector<HTMLElement>(`[data-role="profile-add-model-entry"][data-model-index="${index}"]`)

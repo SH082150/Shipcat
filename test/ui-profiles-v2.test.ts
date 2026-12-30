@@ -674,13 +674,19 @@ test("Fast 服务映射：standard 支持 supportsFastMode 且拒绝 fastUpstrea
   }
 });
 
-function loadAppFunction<T>(startMarker: string, endMarker: string, exportName: string): T {
+function loadAppFunction<T>(
+  startMarker: string,
+  endMarker: string,
+  exportName: string,
+  bindings: Record<string, unknown> = {},
+): T {
   const app = read("ui/renderer/app.ts");
   const start = app.indexOf(startMarker);
   const end = app.indexOf(endMarker, start);
   assert.ok(start >= 0 && end > start, `找不到 ${exportName} 的源码片段`);
   const js = stripTypeScriptTypes(app.slice(start, end), { mode: "strip" });
-  return new Function(`${js}\nreturn ${exportName};`)() as T;
+  const names = Object.keys(bindings);
+  return new Function(...names, `${js}\nreturn ${exportName};`)(...names.map((name) => bindings[name])) as T;
 }
 
 test("Fast 表单：新建条目渲染 supportsFastMode 开关与 advanced 容器内普通文本 fastUpstreamModel", () => {
@@ -824,4 +830,205 @@ test("Fast 表单：app.ts readModelForm 读取勾选态并 trim 文本、留空
   const absent = formFn(makeScope({ modelName: { value: "claude-ui" } }));
   assert.equal(absent.supportsFastMode, false, "控件不存在时 checked 回退 false");
   assert.equal(absent.fastUpstreamModel, undefined);
+});
+
+type MockScope = {
+  dataset: Record<string, string>;
+  querySelector: (selector: string) => unknown;
+  querySelectorAll?: (selector: string) => MockScope[];
+};
+
+function modelScope(fields: Record<string, string>, dataset: Record<string, string> = {}): MockScope {
+  return {
+    dataset,
+    querySelector: (selector: string) => {
+      const match = /^\[data-field="([^"]+)"\]$/.exec(selector);
+      if (!match) return null;
+      const field = match[1] ?? "";
+      if (!(field in fields)) return null;
+      return { value: fields[field], checked: fields[field] === "true" };
+    },
+  };
+}
+
+function captureDetailEntryInsertion(mode: string): string {
+  const inserted: string[] = [];
+  const list = {
+    children: { length: 0 },
+    querySelector: (selector: string) =>
+      selector.includes("profile-models-empty")
+        ? null
+        : { querySelector: () => ({ focus() {} }) },
+    insertAdjacentHTML: (_position: string, html: string) => {
+      inserted.push(html);
+    },
+  };
+  const page = {
+    dataset: { mode },
+    querySelector: (selector: string) => (selector === ".profile-models" ? list : null),
+  };
+  const workspace = {
+    querySelector: (selector: string) =>
+      selector === '[data-role="page-profile-detail"]' ? page : null,
+  };
+  const append = loadAppFunction<() => void>(
+    "function appendDetailModelEntry(",
+    "function syncClaudeCount(",
+    "appendDetailModelEntry",
+    {
+      workspace,
+      renderAddModelEntry,
+      language: "zh",
+      profileProviderCache: [],
+      syncModelCount: () => {},
+    },
+  );
+  append();
+  assert.equal(inserted.length, 1, "详情页应插入一个新增模型条目");
+  return inserted[0] ?? "";
+}
+
+test("Fast 表单回归：standard 详情动态新增条目隔离 fastUpstreamModel，advanced 详情仍提供该字段", () => {
+  const standardHtml = captureDetailEntryInsertion("standard");
+  assert.match(standardHtml, /data-field="modelName"/);
+  assert.match(standardHtml, /data-field="supportsFastMode"/);
+  assert.equal(
+    inputTag(standardHtml, "fastUpstreamModel"),
+    "",
+    "standard 详情动态新增不得暴露 advanced 专属 fastUpstreamModel",
+  );
+
+  const advancedHtml = captureDetailEntryInsertion("advanced");
+  assert.match(inputTag(advancedHtml, "fastUpstreamModel"), /data-field="fastUpstreamModel"/);
+});
+
+test("Fast 表单回归：submitProfileForm 按当前 mode 剔除残留 fastUpstreamModel，advanced 正常提交", async () => {
+  type CreateDto = {
+    name: string;
+    mode: string;
+    models: Array<Record<string, unknown>>;
+  };
+  const runSubmit = async (options: {
+    creating: boolean;
+    mode: "standard" | "advanced";
+    entryFields: Record<string, string>;
+    existingFields?: Record<string, string>;
+  }) => {
+    const createCalls: CreateDto[] = [];
+    const updateModelCalls: Array<{ modelName: string; dto: Record<string, unknown> }> = [];
+    const addModelCalls: Array<Record<string, unknown>> = [];
+    const pageFields: Record<string, { value: string }> = {
+      name: { value: "fast-integration" },
+      port: { value: "18888" },
+      gatewayToken: { value: "tok" },
+      gatewayAuthScheme: { value: "bearer" },
+    };
+    const modeSelect = { value: options.mode };
+    const addEntry = modelScope(options.entryFields);
+    const existingItem = options.existingFields
+      ? modelScope(options.existingFields, { originalName: "claude-existing" })
+      : null;
+    const page = {
+      dataset: { mode: options.mode },
+      querySelector: (selector: string) => {
+        if (selector === '[data-role="profile-mode"]') return modeSelect;
+        const match = /^\[data-field="([^"]+)"\]$/.exec(selector);
+        return match ? (pageFields[match[1] ?? ""] ?? null) : null;
+      },
+      querySelectorAll: (selector: string) => {
+        if (selector === '[data-role="profile-add-model-entry"]') return [addEntry];
+        if (selector === '[data-role="claude-field-entry"]') return [];
+        return [];
+      },
+    };
+    const workspace = {
+      querySelector: (selector: string) => {
+        if (options.creating && selector === '[data-role="page-profile-add"]') return page;
+        if (!options.creating && selector === '[data-role="page-profile-detail"]') return page;
+        return null;
+      },
+      querySelectorAll: (selector: string) =>
+        selector === '[data-role="model-item"]' && existingItem ? [existingItem] : [],
+    };
+    const profilesApi = {
+      create: async (dto: CreateDto) => {
+        createCalls.push(dto);
+        return { id: "created-id" };
+      },
+      update: async () => {},
+      updateModel: async (_id: string, modelName: string, dto: Record<string, unknown>) => {
+        updateModelCalls.push({ modelName, dto });
+      },
+      addModel: async (_id: string, dto: Record<string, unknown>) => {
+        addModelCalls.push(dto);
+      },
+    };
+    const submit = loadAppFunction<(creating: boolean) => Promise<void>>(
+      "function readModelForm(",
+      "async function removeClaudeField(",
+      "submitProfileForm",
+      {
+        workspace,
+        profilesApi,
+        route: { detailId: options.creating ? null : "profile-1" },
+        navigateRoute: () => {},
+        showFloatingNotice: () => {},
+        renderWorkspace: async () => {},
+      },
+    );
+    await submit(options.creating);
+    return { createCalls, updateModelCalls, addModelCalls };
+  };
+
+  // 创建页先 advanced 填入 fastUpstreamModel，再切回 standard：DOM 残留值不得提交。
+  const switchedToStandard = await runSubmit({
+    creating: true,
+    mode: "standard",
+    entryFields: {
+      modelName: "claude-std",
+      upstreamModel: "residual-up",
+      fastUpstreamModel: "residual-fast",
+    },
+  });
+  assert.equal(switchedToStandard.createCalls.length, 1);
+  const stdCreate = switchedToStandard.createCalls[0];
+  assert.ok(stdCreate);
+  assert.equal(stdCreate.mode, "standard");
+  assert.equal(stdCreate.models[0]?.name, "claude-std");
+  assert.equal(stdCreate.models[0]?.fastUpstreamModel, undefined, "standard 创建 DTO 不得携带残留 fastUpstreamModel");
+
+  // advanced 创建仍正常提交 fastUpstreamModel。
+  const advancedCreate = await runSubmit({
+    creating: true,
+    mode: "advanced",
+    entryFields: {
+      modelName: "claude-adv",
+      upstreamModel: "adv-up",
+      fastUpstreamModel: "adv-fast-up",
+    },
+  });
+  assert.equal(advancedCreate.createCalls[0]?.mode, "advanced");
+  assert.equal(advancedCreate.createCalls[0]?.models[0]?.fastUpstreamModel, "adv-fast-up");
+
+  // standard 详情保存：既有条目更新与新增条目的隐藏/残留 fastUpstreamModel 均不得提交。
+  const stdDetail = await runSubmit({
+    creating: false,
+    mode: "standard",
+    entryFields: { modelName: "claude-std-new", fastUpstreamModel: "hidden-new-fast" },
+    existingFields: { modelName: "claude-existing", fastUpstreamModel: "hidden-old-fast" },
+  });
+  assert.equal(stdDetail.updateModelCalls.length, 1);
+  assert.equal(stdDetail.updateModelCalls[0]?.dto.fastUpstreamModel, undefined);
+  assert.equal(stdDetail.addModelCalls.length, 1);
+  assert.equal(stdDetail.addModelCalls[0]?.fastUpstreamModel, undefined);
+
+  // advanced 详情保存：既有与新增条目继续提交 fastUpstreamModel。
+  const advDetail = await runSubmit({
+    creating: false,
+    mode: "advanced",
+    entryFields: { modelName: "claude-adv-new", upstreamModel: "up-new", fastUpstreamModel: "adv-new-fast" },
+    existingFields: { modelName: "claude-existing", upstreamModel: "up-old", fastUpstreamModel: "adv-old-fast" },
+  });
+  assert.equal(advDetail.updateModelCalls[0]?.dto.fastUpstreamModel, "adv-old-fast");
+  assert.equal(advDetail.addModelCalls[0]?.fastUpstreamModel, "adv-new-fast");
 });
