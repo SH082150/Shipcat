@@ -548,8 +548,13 @@ function renderCreateProfile(context: PageContext): string {
   </article>`;
 }
 
-/** 点击“添加模型”时插入的空白模型条目（与详情页模型卡片同构）。 */
-export function renderAddModelEntry(index: number, language: Language, providers?: readonly ProviderOption[]): string {
+/** 点击“添加模型”时插入的空白模型条目；传入 standard 时不渲染 advanced 容器。 */
+export function renderAddModelEntry(
+  index: number,
+  language: Language,
+  providers?: readonly ProviderOption[],
+  mode?: ProfileMode,
+): string {
   const copy = COPY[language];
   const options = providerOptionsOf(providers)
     .map(
@@ -589,10 +594,10 @@ export function renderAddModelEntry(index: number, language: Language, providers
       ${switchRow(copy.familyDefault, "isFamilyDefault", false, false)}
       ${fieldRow(copy.behavesAs, "behavesAs", "", false)}
       ${selectRow(copy.maxEffort, "maxEffort", "", EFFORTS, false)}
-      <div class="profile-add-advanced">
+      ${mode === "standard" ? "" : `<div class="profile-add-advanced">
         ${fieldRow(copy.upstreamModel, "upstreamModel", "", false)}
         ${fieldRow(copy.fastUpstreamModel, "fastUpstreamModel", "", false)}
-      </div>
+      </div>`}
     </div>
   </details>`;
 }
