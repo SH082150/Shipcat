@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { stripTypeScriptTypes } from "node:module";
 
 import { createTranslator } from "../ui/renderer/components/i18n.ts";
 import type { ClientInfo } from "../ui/renderer/components/events.ts";
@@ -671,4 +672,156 @@ test("Fast 服务映射：standard 支持 supportsFastMode 且拒绝 fastUpstrea
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+function loadAppFunction<T>(startMarker: string, endMarker: string, exportName: string): T {
+  const app = read("ui/renderer/app.ts");
+  const start = app.indexOf(startMarker);
+  const end = app.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end > start, `找不到 ${exportName} 的源码片段`);
+  const js = stripTypeScriptTypes(app.slice(start, end), { mode: "strip" });
+  return new Function(`${js}\nreturn ${exportName};`)() as T;
+}
+
+test("Fast 表单：新建条目渲染 supportsFastMode 开关与 advanced 容器内普通文本 fastUpstreamModel", () => {
+  const zh = renderAddModelEntry(0, "zh");
+  assert.match(zh, /支持 Fast mode/);
+  assert.match(zh, /Fast 上游模型/);
+  const en = renderAddModelEntry(0, "en");
+  assert.match(en, /Supports fast mode/);
+  assert.match(en, /Fast upstream model/);
+
+  const toggle = inputTag(zh, "supportsFastMode");
+  assert.ok(toggle.length > 0, "新建模型渲染 supportsFastMode 开关");
+  assert.match(toggle, /type="checkbox"/);
+  assert.doesNotMatch(toggle, /disabled|checked/);
+
+  const advBlocks = zh.match(/<div class="profile-add-advanced">[\s\S]*?<\/div>/g) ?? [];
+  const modelAdvBlock = advBlocks.find((chunk) => chunk.includes('data-field="upstreamModel"'));
+  assert.ok(modelAdvBlock, "找到模型 advanced 容器");
+  assert.ok(
+    modelAdvBlock.indexOf('data-field="upstreamModel"') < modelAdvBlock.indexOf('data-field="fastUpstreamModel"'),
+    "fastUpstreamModel 位于 upstreamModel 之后",
+  );
+  const fastInput = inputTag(modelAdvBlock, "fastUpstreamModel");
+  assert.ok(fastInput.length > 0);
+  assert.match(fastInput, /type="text"/);
+  assert.doesNotMatch(fastInput, /required|disabled/);
+  assert.equal(selectTag(modelAdvBlock, "fastUpstreamModel"), "", "fastUpstreamModel 不做下拉白名单");
+});
+
+test("Fast 表单：详情按 advanced/standard/readOnly 渲染模式边界、disabled 与互不隐式联动", () => {
+  const advBase = profileByMode("advanced");
+  const advData: ProfilesDemo = {
+    ...demoProfiles,
+    profiles: [
+      {
+        ...advBase,
+        models: [
+          {
+            name: "claude-detail-fast",
+            upstreamModel: "detail-up",
+            supportsFastMode: true,
+            fastUpstreamModel: "detail-fast-id",
+          },
+          {
+            name: "claude-detail-independent",
+            upstreamModel: "detail-up-2",
+            supportsFastMode: false,
+            fastUpstreamModel: "still-saved-fast",
+          },
+        ],
+      },
+    ],
+  };
+  const advHtml = renderDetail(context("zh"), advBase.id, advData);
+  assert.match(advHtml, /支持 Fast mode/);
+  assert.match(advHtml, /Fast 上游模型/);
+  const firstItem = advHtml.slice(advHtml.indexOf('data-role="model-item"'));
+  const firstBlock = firstItem.slice(0, firstItem.indexOf("</details>"));
+  assert.match(inputTag(firstBlock, "fastUpstreamModel"), /value="detail-fast-id"/);
+  assert.doesNotMatch(inputTag(firstBlock, "fastUpstreamModel"), /disabled/);
+  assert.match(inputTag(firstBlock, "supportsFastMode"), /checked/);
+
+  const secondStart = advHtml.indexOf('data-original-name="claude-detail-independent"');
+  const secondBlock = advHtml.slice(secondStart, advHtml.indexOf("</details>", secondStart));
+  assert.doesNotMatch(inputTag(secondBlock, "supportsFastMode"), /checked/, "supportsFastMode 为 false 不被隐式打开");
+  assert.match(inputTag(secondBlock, "fastUpstreamModel"), /value="still-saved-fast"/, "未开能力标志也可保存 Fast 上游 ID");
+  assert.match(renderDetail(context("en"), advBase.id, advData), /Fast upstream model/);
+
+  const stdBase = profileByMode("standard");
+  const stdData: ProfilesDemo = {
+    ...demoProfiles,
+    profiles: [
+      { ...stdBase, models: [{ name: "claude-std-fast", supportsFastMode: true, fastUpstreamModel: "ignored-in-std" }] },
+    ],
+  };
+  const stdHtml = renderDetail(context("zh"), stdBase.id, stdData);
+  assert.match(inputTag(stdHtml, "supportsFastMode"), /checked/);
+  assert.equal(inputTag(stdHtml, "fastUpstreamModel"), "", "standard 详情不渲染 fastUpstreamModel");
+
+  const roBase = profileByMode("readOnly");
+  const roData: ProfilesDemo = {
+    ...demoProfiles,
+    profiles: [{ ...roBase, models: [{ name: "claude-ro-fast", supportsFastMode: true }] }],
+  };
+  const roHtml = renderDetail(context("zh"), roBase.id, roData);
+  const roToggle = inputTag(roHtml, "supportsFastMode");
+  assert.match(roToggle, /checked/);
+  assert.match(roToggle, /disabled/);
+  assert.equal(inputTag(roHtml, "fastUpstreamModel"), "", "readOnly 不渲染 fastUpstreamModel");
+});
+
+test("Fast 表单：app.ts profileModelDraft 保留两个字段（含显式 false 且不产生多余键）", () => {
+  type DraftFn = (model: Record<string, unknown>) => Record<string, unknown>;
+  const draftFn = loadAppFunction<DraftFn>("function profileModelDraft(", "function profileDraft", "profileModelDraft");
+
+  const on = draftFn({ name: "claude-a", supportsFastMode: true, fastUpstreamModel: "up-a-fast" });
+  assert.equal(on.supportsFastMode, true);
+  assert.equal(on.fastUpstreamModel, "up-a-fast");
+
+  const off = draftFn({ name: "claude-b", supportsFastMode: false, fastUpstreamModel: "up-b-fast" });
+  assert.equal(off.supportsFastMode, false, "显式 false 不被 undefined 判断丢弃");
+  assert.equal(off.fastUpstreamModel, "up-b-fast");
+
+  const unset = draftFn({ name: "claude-c" });
+  assert.ok(!("supportsFastMode" in unset));
+  assert.ok(!("fastUpstreamModel" in unset));
+});
+
+test("Fast 表单：app.ts readModelForm 读取勾选态并 trim 文本、留空归一为 undefined", () => {
+  type FormFn = (scope: unknown) => Record<string, unknown>;
+  const formFn = loadAppFunction<FormFn>("function readModelForm(", "async function submitProfileForm", "readModelForm");
+  const makeScope = (values: Record<string, { value?: string; checked?: boolean }>) => ({
+    querySelector: (selector: string) => {
+      const m = /^\[data-field="([^"]+)"\]$/.exec(selector);
+      return m ? (values[m[1] ?? ""] ?? null) : null;
+    },
+  });
+
+  const filled = formFn(
+    makeScope({
+      modelName: { value: " claude-ui " },
+      upstreamModel: { value: " up-normal " },
+      fastUpstreamModel: { value: "  my-fast-upstream  " },
+      supportsFastMode: { checked: true },
+    }),
+  );
+  assert.equal(filled.name, "claude-ui");
+  assert.equal(filled.supportsFastMode, true);
+  assert.equal(filled.fastUpstreamModel, "my-fast-upstream");
+
+  const blank = formFn(
+    makeScope({
+      modelName: { value: "claude-ui" },
+      fastUpstreamModel: { value: "   " },
+      supportsFastMode: { checked: false },
+    }),
+  );
+  assert.equal(blank.supportsFastMode, false);
+  assert.equal(blank.fastUpstreamModel, undefined, "纯空白输入归一为 undefined 以清除 sidecar 键");
+
+  const absent = formFn(makeScope({ modelName: { value: "claude-ui" } }));
+  assert.equal(absent.supportsFastMode, false, "控件不存在时 checked 回退 false");
+  assert.equal(absent.fastUpstreamModel, undefined);
 });

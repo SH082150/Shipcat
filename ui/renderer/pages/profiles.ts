@@ -24,7 +24,9 @@ export interface ProfileModelDraft {
   readonly provider?: string;
   readonly providerName?: string;
   readonly upstreamModel?: string;
+  readonly fastUpstreamModel?: string;
   readonly supports1m?: boolean;
+  readonly supportsFastMode?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: ModelTier;
   readonly isFamilyDefault?: boolean;
@@ -210,7 +212,9 @@ interface Copy {
   readonly descriptionOverride: string;
   readonly provider: string;
   readonly upstreamModel: string;
+  readonly fastUpstreamModel: string;
   readonly supports1m: string;
+  readonly supportsFastMode: string;
   readonly familyTier: string;
   readonly familyDefault: string;
   readonly behavesAs: string;
@@ -274,7 +278,9 @@ const COPY: Record<Language, Copy> = {
     descriptionOverride: "描述",
     provider: "供应商",
     upstreamModel: "上游模型",
+    fastUpstreamModel: "Fast 上游模型",
     supports1m: "支持 1M 上下文",
+    supportsFastMode: "支持 Fast mode",
     familyTier: "模型档位",
     familyDefault: "档位默认项",
     behavesAs: "兼容模型",
@@ -340,7 +346,9 @@ const COPY: Record<Language, Copy> = {
     descriptionOverride: "Description",
     provider: "Provider",
     upstreamModel: "Upstream model",
+    fastUpstreamModel: "Fast upstream model",
     supports1m: "Supports 1M context",
+    supportsFastMode: "Supports fast mode",
     familyTier: "Family tier",
     familyDefault: "Family default",
     behavesAs: "Behaves as",
@@ -576,12 +584,14 @@ export function renderAddModelEntry(index: number, language: Language, providers
         </span>
       </label>
       ${switchRow(copy.supports1m, "supports1m", false, false)}
+      ${switchRow(copy.supportsFastMode, "supportsFastMode", false, false)}
       ${selectRow(copy.familyTier, "anthropicFamilyTier", "", TIERS, false)}
       ${switchRow(copy.familyDefault, "isFamilyDefault", false, false)}
       ${fieldRow(copy.behavesAs, "behavesAs", "", false)}
       ${selectRow(copy.maxEffort, "maxEffort", "", EFFORTS, false)}
       <div class="profile-add-advanced">
         ${fieldRow(copy.upstreamModel, "upstreamModel", "", false)}
+        ${fieldRow(copy.fastUpstreamModel, "fastUpstreamModel", "", false)}
       </div>
     </div>
   </details>`;
@@ -896,7 +906,9 @@ function renderModel(
       ${fieldRow(copy.descriptionOverride, "descriptionOverride", model.descriptionOverride ?? "", disabled)}
       ${profile.mode !== "readOnly" ? providerSelectRow(copy, providers, model.provider ?? "", disabled) : ""}
       ${profile.mode === "advanced" ? fieldRow(copy.upstreamModel, "upstreamModel", model.upstreamModel ?? "", disabled) : ""}
+      ${profile.mode === "advanced" ? fieldRow(copy.fastUpstreamModel, "fastUpstreamModel", model.fastUpstreamModel ?? "", disabled) : ""}
       ${switchRow(copy.supports1m, "supports1m", model.supports1m === true, disabled)}
+      ${switchRow(copy.supportsFastMode, "supportsFastMode", model.supportsFastMode === true, disabled)}
       ${selectRow(copy.familyTier, "anthropicFamilyTier", model.anthropicFamilyTier ?? "", TIERS, disabled)}
       ${switchRow(copy.familyDefault, "isFamilyDefault", model.isFamilyDefault === true, disabled)}
       ${fieldRow(copy.behavesAs, "behavesAs", model.behavesAs ?? "", disabled)}
