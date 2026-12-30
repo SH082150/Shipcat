@@ -104,6 +104,7 @@ const FIELD_LABELS: Record<string, string> = {
   inferenceCredentialKind: "凭证类型",
   labelOverride: "显示名称",
   supports1m: "支持 1M 上下文",
+  supportsFastMode: "支持 Fast mode",
   prefer1m: "优先 1M 上下文",
   anthropicFamilyTier: "模型档位",
   isFamilyDefault: "档位默认项",

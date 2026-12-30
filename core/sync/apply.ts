@@ -38,7 +38,7 @@ export interface SyncDecisions {
   readonly models?: Readonly<Record<number, ModelDecision>>;
 }
 
-const BOOLEAN_FIELDS = new Set(["supports1m", "prefer1m", "isFamilyDefault"]);
+const BOOLEAN_FIELDS = new Set(["supports1m", "supportsFastMode", "prefer1m", "isFamilyDefault"]);
 
 function entryFromValues(values: Readonly<Record<string, string>>): ProfileEntryInput {
   const entry: Record<string, unknown> = {
