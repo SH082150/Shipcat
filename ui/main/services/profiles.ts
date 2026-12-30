@@ -31,6 +31,7 @@ function mapModels(profile: HarborProfile, names: Map<string, string>): ModelEnt
       ...(raw.labelOverride === undefined ? {} : { labelOverride: String(raw.labelOverride) }),
       ...(raw.descriptionOverride === undefined ? {} : { descriptionOverride: String(raw.descriptionOverride) }),
       ...(raw.supports1m === undefined ? {} : { supports1m: Boolean(raw.supports1m) }),
+      ...(raw.supportsFastMode === undefined ? {} : { supportsFastMode: Boolean(raw.supportsFastMode) }),
       ...(raw.prefer1m === undefined ? {} : { prefer1m: Boolean(raw.prefer1m) }),
       ...(raw.anthropicFamilyTier === undefined ? {} : { anthropicFamilyTier: String(raw.anthropicFamilyTier) }),
       ...(raw.isFamilyDefault === undefined ? {} : { isFamilyDefault: Boolean(raw.isFamilyDefault) }),
@@ -38,6 +39,7 @@ function mapModels(profile: HarborProfile, names: Map<string, string>): ModelEnt
       ...(raw.maxEffort === undefined ? {} : { maxEffort: String(raw.maxEffort) }),
       ...(provider === undefined ? {} : { provider, providerName: names.get(provider) }),
       ...(raw.upstreamModel === undefined ? {} : { upstreamModel: String(raw.upstreamModel) }),
+      ...(raw.fastUpstreamModel === undefined ? {} : { fastUpstreamModel: String(raw.fastUpstreamModel) }),
     };
   });
 }
@@ -94,6 +96,7 @@ function modelInput(input: ModelInput): Record<string, unknown> {
     ...(input.labelOverride === undefined ? {} : { labelOverride: input.labelOverride }),
     ...(input.descriptionOverride === undefined ? {} : { descriptionOverride: input.descriptionOverride }),
     ...(input.supports1m === undefined ? {} : { supports1m: input.supports1m }),
+    ...(input.supportsFastMode === undefined ? {} : { supportsFastMode: input.supportsFastMode }),
     ...(input.prefer1m === undefined ? {} : { prefer1m: input.prefer1m }),
     ...(input.anthropicFamilyTier === undefined ? {} : { anthropicFamilyTier: input.anthropicFamilyTier }),
     ...(input.isFamilyDefault === undefined ? {} : { isFamilyDefault: input.isFamilyDefault }),
@@ -101,6 +104,7 @@ function modelInput(input: ModelInput): Record<string, unknown> {
     ...(input.maxEffort === undefined ? {} : { maxEffort: input.maxEffort }),
     ...(input.provider === undefined ? {} : { provider: input.provider }),
     ...(input.upstreamModel === undefined ? {} : { upstreamModel: input.upstreamModel }),
+    ...(input.fastUpstreamModel === undefined ? {} : { fastUpstreamModel: input.fastUpstreamModel }),
   };
 }
 
