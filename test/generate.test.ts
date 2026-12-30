@@ -153,3 +153,67 @@ test("standard 缺供应商拒绝（VALIDATION）", () => {
     (err: unknown) => err instanceof GenerateError && err.code === "VALIDATION",
   );
 });
+
+test("Fast 生成：advanced 保留 supportsFastMode 并剥离 fastUpstreamModel 等扩展键", () => {
+  const sidecar: AdvancedProfile = {
+    version: 1,
+    mode: "advanced",
+    port: 8787,
+    gatewayToken: "claudeharbor-local",
+    gatewayAuthScheme: "bearer",
+    inferenceModels: [
+      {
+        name: "claude-sonnet-main",
+        labelOverride: "DeepSeek Fast",
+        descriptionOverride: "仅网关下发",
+        supports1m: true,
+        supportsFastMode: true,
+        provider: "7c1ee8a2-3f4b-4c5d-9e0f-1234567890ab",
+        upstreamModel: "deepseek-chat",
+        fastUpstreamModel: "deepseek-chat-fast",
+      },
+      {
+        name: "claude-opus-main",
+        supportsFastMode: false,
+        provider: "7c1ee8a2-3f4b-4c5d-9e0f-1234567890ab",
+        upstreamModel: "claude-opus",
+        fastUpstreamModel: "claude-opus-fast",
+      },
+    ],
+  };
+  const out = generateDesktopProfile(sidecar);
+  assert.deepEqual(out.inferenceModels, [
+    {
+      name: "claude-sonnet-main",
+      labelOverride: "DeepSeek Fast",
+      supports1m: true,
+      supportsFastMode: true,
+    },
+    {
+      name: "claude-opus-main",
+      supportsFastMode: false,
+    },
+  ]);
+  const first = (out.inferenceModels as Record<string, unknown>[])[0]!;
+  for (const key of ["provider", "upstreamModel", "fastUpstreamModel", "descriptionOverride"]) {
+    assert.ok(!(key in first), `Desktop inferenceModels 不得含 ${key}`);
+  }
+});
+
+test("Fast 生成：standard 原样保留 supportsFastMode 的 true、显式 false 与未设置", () => {
+  const sidecar: StandardProfile = {
+    version: 1,
+    mode: "standard",
+    inferenceModels: [
+      { name: "claude-model-true", provider: "8d2ee8a2-3f4b-4c5d-9e0f-1234567890cd", supportsFastMode: true },
+      { name: "claude-model-false", provider: "8d2ee8a2-3f4b-4c5d-9e0f-1234567890cd", supportsFastMode: false },
+      { name: "claude-model-unset", provider: "8d2ee8a2-3f4b-4c5d-9e0f-1234567890cd" },
+    ],
+  };
+  const out = generateDesktopProfile(sidecar, deepseekProvider);
+  assert.deepEqual(out.inferenceModels, [
+    { name: "claude-model-true", supportsFastMode: true },
+    { name: "claude-model-false", supportsFastMode: false },
+    { name: "claude-model-unset" },
+  ]);
+});

@@ -1060,3 +1060,107 @@ test("gateway-run：启动时快照注入 autoMode hooks，未重启不随磁盘
   assert.ok(hooks2?.interceptRequest !== undefined);
   assert.equal(hooks2.interceptRequest(hookInput), null, "重启读取关闭态快照后不再拦截");
 });
+
+test("Fast 模型发现：modelsResponse 仅在 true 时输出 supportsFastMode，不泄漏也不派生 fastUpstreamModel", async () => {
+  const { modelsResponse } = await import("../core/gateway/models/index.ts");
+  const entries: AdvancedModelEntry[] = [
+    {
+      name: "claude-fast-on",
+      labelOverride: "Fast On",
+      descriptionOverride: "Fast 模型描述",
+      supports1m: true,
+      supportsFastMode: true,
+      provider: "p-deepseek",
+      upstreamModel: "up-on",
+      fastUpstreamModel: "real-fast-on",
+    },
+    {
+      name: "claude-fast-off",
+      supportsFastMode: false,
+      provider: "p-deepseek",
+      upstreamModel: "up-off",
+      fastUpstreamModel: "real-fast-off",
+    },
+    {
+      name: "claude-fast-unset",
+      provider: "p-kimi",
+      upstreamModel: "up-unset",
+    },
+  ];
+  const listing = modelsResponse(entries) as {
+    data: Array<Record<string, unknown>>;
+    first_id: string | null;
+    last_id: string | null;
+    has_more: boolean;
+  };
+
+  assert.equal(listing.data.length, 3, "不额外派生 fastUpstreamModel 模型项");
+  assert.equal(listing.first_id, "claude-fast-on");
+  assert.equal(listing.last_id, "claude-fast-unset");
+  assert.deepEqual(listing.data[0], {
+    type: "model",
+    id: "claude-fast-on",
+    display_name: "Fast On",
+    description: "Fast 模型描述",
+    created_at: "2024-01-01T00:00:00Z",
+    supports1m: true,
+    supportsFastMode: true,
+  });
+  assert.ok(!("supportsFastMode" in (listing.data[1] ?? {})), "false 不输出 supportsFastMode");
+  assert.ok(!("supportsFastMode" in (listing.data[2] ?? {})), "未设置不输出 supportsFastMode");
+  for (const item of listing.data) {
+    assert.ok(!("fastUpstreamModel" in item), "响应条目不得含 fastUpstreamModel");
+    assert.notEqual(item.id, "real-fast-on");
+    assert.notEqual(item.id, "real-fast-off");
+  }
+});
+
+test("Fast 模型发现：真实 HTTP GET /v1/models 发布 supportsFastMode 且不泄漏 fastUpstreamModel", async (t) => {
+  const upstream = await startUpstream((_rec, res) => {
+    res.writeHead(500).end("must not be called");
+  });
+  const fastEntries: readonly AdvancedModelEntry[] = [
+    {
+      name: "claude-disc-fast",
+      labelOverride: "Fast 发现",
+      supportsFastMode: true,
+      provider: "p-deepseek",
+      upstreamModel: "up-disc",
+      fastUpstreamModel: "up-disc-fast",
+    },
+    {
+      name: "claude-disc-plain",
+      supportsFastMode: false,
+      provider: "p-kimi",
+      upstreamModel: "up-disc-plain",
+      fastUpstreamModel: "up-disc-plain-fast",
+    },
+  ];
+  const sg = needGateway(t);
+  const gw = await sg({
+    port: 0,
+    token: TOKEN,
+    entries: fastEntries,
+    resolveProvider: makeResolveProvider(upstream.url),
+  });
+  t.after(async () => {
+    await Promise.resolve(gw.close());
+    await closeUpstream(upstream);
+  });
+
+  const res = await rawRequest(gw.port, {
+    method: "GET",
+    path: "/v1/models",
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  assert.equal(res.status, 200);
+  const listing = JSON.parse(res.body.toString("utf8")) as { data: Array<Record<string, unknown>> };
+  assert.equal(listing.data.length, 2);
+  assert.equal(listing.data[0]?.id, "claude-disc-fast");
+  assert.equal(listing.data[0]?.supportsFastMode, true);
+  assert.ok(!("fastUpstreamModel" in (listing.data[0] ?? {})));
+  assert.equal(listing.data[1]?.id, "claude-disc-plain");
+  assert.ok(!("supportsFastMode" in (listing.data[1] ?? {})));
+  assert.ok(!("fastUpstreamModel" in (listing.data[1] ?? {})));
+  assert.equal(upstream.requests.length, 0, "模型发现不打上游");
+});
