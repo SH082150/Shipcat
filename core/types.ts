@@ -41,6 +41,8 @@ export interface ModelEntry {
   readonly descriptionOverride?: string;
   /** 提供 1M 上下文变体。 */
   readonly supports1m?: boolean;
+  /** 提供 Fast mode 入口（写入 Desktop inferenceModels；网关 /v1/models 仅在 true 时发布）。 */
+  readonly supportsFastMode?: boolean;
   /** 只显示 1M 选项（依赖 supports1m）。 */
   readonly prefer1m?: boolean;
   /** 档位别名：Desktop 需要该档位进行智能体分工时用这个条目顶上。 */
@@ -64,15 +66,17 @@ export interface StandardModelEntry extends ModelEntry {
 }
 
 /**
- * 高级配置的模型条目 = 模型条目 + `provider` + `upstreamModel`（真身）：
+ * 高级配置的模型条目 = 模型条目 + `provider` + `upstreamModel`（真身）+ 可选 `fastUpstreamModel`：
  * Desktop 请求 model = name 时，网关把 model 改写为 upstreamModel
- * 并附上对应供应商的 key 转发。
+ * 并附上对应供应商的 key 转发；请求 speed === "fast" 且配置了 fastUpstreamModel 时改用该 Fast 上游 ID 并删 speed。
  */
 export interface AdvancedModelEntry extends ModelEntry {
   /** 引用的供应商 UUID v4（= 文件名 = providers/_meta.json entries 里的 id）。 */
   readonly provider: string;
   /** 上游真实模型 ID，如 deepseek-chat。 */
   readonly upstreamModel: string;
+  /** 独立 Fast 上游模型 ID（Shipcat 自有扩展，仅存 sidecar，不写入 Desktop profile）。 */
+  readonly fastUpstreamModel?: string;
 }
 
 /**

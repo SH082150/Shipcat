@@ -112,6 +112,7 @@ export interface ProfileEntryInput {
   /** 模型选择器里标题下的描述（仅高级配置经网关下发）。 */
   readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
+  readonly supportsFastMode?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: ModelTier;
   readonly isFamilyDefault?: boolean;
@@ -121,6 +122,8 @@ export interface ProfileEntryInput {
   readonly provider?: string;
   /** 上游真实模型 ID（仅 advanced 必填）。 */
   readonly upstreamModel?: string;
+  /** 独立 Fast 上游模型 ID（仅 advanced 使用；standard 传入非 undefined 值报 VALIDATION）。 */
+  readonly fastUpstreamModel?: string;
 }
 
 /** detailList 的输出行：索引条目 + sidecar 里的 mode。 */
@@ -435,6 +438,7 @@ function buildEntry(input: ProfileEntryInput): Record<string, unknown> {
   if (input.labelOverride !== undefined) out.labelOverride = input.labelOverride;
   if (input.descriptionOverride !== undefined) out.descriptionOverride = input.descriptionOverride;
   if (input.supports1m !== undefined) out.supports1m = input.supports1m;
+  if (input.supportsFastMode !== undefined) out.supportsFastMode = input.supportsFastMode;
   if (input.prefer1m !== undefined) out.prefer1m = input.prefer1m;
   if (input.anthropicFamilyTier !== undefined) out.anthropicFamilyTier = input.anthropicFamilyTier;
   if (input.isFamilyDefault !== undefined) out.isFamilyDefault = input.isFamilyDefault;
@@ -442,6 +446,7 @@ function buildEntry(input: ProfileEntryInput): Record<string, unknown> {
   if (input.maxEffort !== undefined) out.maxEffort = input.maxEffort;
   if (input.provider !== undefined) out.provider = input.provider;
   if (input.upstreamModel !== undefined) out.upstreamModel = input.upstreamModel;
+  if (input.fastUpstreamModel !== undefined) out.fastUpstreamModel = input.fastUpstreamModel;
   return out;
 }
 
@@ -478,6 +483,17 @@ function validateEntryForMode(mode: "standard" | "advanced", entry: Record<strin
         "VALIDATION",
         `高级配置的模型条目「${String(entry.name)}」必须指定上游真实模型（upstreamModel）`,
       );
+    }
+  }
+  if (entry.supportsFastMode !== undefined && typeof entry.supportsFastMode !== "boolean") {
+    throw new ProfilesError("VALIDATION", "supportsFastMode 必须是布尔值");
+  }
+  if (entry.fastUpstreamModel !== undefined) {
+    if (mode !== "advanced") {
+      throw new ProfilesError("VALIDATION", "仅高级配置支持 fastUpstreamModel");
+    }
+    if (typeof entry.fastUpstreamModel !== "string" || entry.fastUpstreamModel.trim().length === 0) {
+      throw new ProfilesError("VALIDATION", "fastUpstreamModel 必须是非空的上游模型 ID");
     }
   }
 }
