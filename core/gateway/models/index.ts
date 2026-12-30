@@ -31,6 +31,7 @@ export function modelsResponse(entries: readonly ModelEntryLike[]): object {
           : custom;
     }
     if (entry.supports1m === true) item.supports1m = true;
+    if (entry.supportsFastMode === true) item.supportsFastMode = true;
     return item;
   });
 
