@@ -1164,3 +1164,233 @@ test("Fast 模型发现：真实 HTTP GET /v1/models 发布 supportsFastMode 且
   assert.ok(!("fastUpstreamModel" in (listing.data[1] ?? {})));
   assert.equal(upstream.requests.length, 0, "模型发现不打上游");
 });
+
+async function startFastHttpGateway(
+  t: TestContext,
+  upstream: Upstream,
+  entries: readonly AdvancedModelEntry[],
+): Promise<{ readonly port: number }> {
+  const sg = needGateway(t);
+  const gw = await sg({
+    port: 0,
+    token: TOKEN,
+    entries,
+    resolveProvider: makeResolveProvider(upstream.url),
+  });
+  t.after(async () => {
+    await Promise.resolve(gw.close());
+    await closeUpstream(upstream);
+  });
+  return { port: gw.port };
+}
+
+test("Fast HTTP：独立 Fast ID 换模型删 speed、beta 与 query 透传，响应恢复别名且保留 usage.speed", async (t) => {
+  const upstream = await startUpstream((_rec, res) => {
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "anthropic-fast-output-tokens-remaining": "88",
+    });
+    res.end(
+      JSON.stringify({
+        id: "msg_fast_http",
+        type: "message",
+        role: "assistant",
+        model: "real-upstream-fast-id",
+        content: [{ type: "text", text: "fast ok" }],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 11, output_tokens: 22, speed: "fast" },
+      }),
+    );
+  });
+  const { port } = await startFastHttpGateway(t, upstream, [
+    {
+      name: "claude-fast-map",
+      provider: "p-deepseek",
+      upstreamModel: "up-normal",
+      fastUpstreamModel: "up-fast-deploy",
+      supportsFastMode: true,
+    },
+  ]);
+
+  const res = await rawRequest(port, {
+    method: "POST",
+    path: "/v1/messages?beta=true",
+    headers: { ...AUTH_HEADERS, "anthropic-beta": "fast-mode-2026-02-01" },
+    body: JSON.stringify(chatBody({ model: "claude-fast-map", speed: "fast" })),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.requests.length, 1);
+  const rec = upstream.requests[0]!;
+  assert.equal(rec.url, "/v1/messages?beta=true");
+  const upstreamBody = JSON.parse(rec.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(upstreamBody.model, "up-fast-deploy");
+  assert.ok(!("speed" in upstreamBody), "独立 Fast 上游收到换后的模型且无 speed");
+  assert.equal(upstreamBody.max_tokens, 8192);
+  assert.equal(rec.headers["anthropic-beta"], "fast-mode-2026-02-01");
+  assert.equal(Number(rec.headers["content-length"]), rec.body.length);
+
+  const parsed = JSON.parse(res.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(parsed.model, "claude-fast-map", "响应顶层 model 恢复为客户端别名");
+  assert.deepEqual(parsed.usage, { input_tokens: 11, output_tokens: 22, speed: "fast" });
+  assert.equal(res.headers["anthropic-fast-output-tokens-remaining"], "88");
+});
+
+test("Fast HTTP：未配 fastUpstreamModel 的原生 Fast 透传 upstreamModel 与 speed", async (t) => {
+  const upstream = await startUpstream((_rec, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        id: "msg_native",
+        type: "message",
+        role: "assistant",
+        model: "up-native",
+        content: [{ type: "text", text: "native ok" }],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 2, output_tokens: 3, speed: "fast" },
+      }),
+    );
+  });
+  const { port } = await startFastHttpGateway(t, upstream, [
+    {
+      name: "claude-fast-native",
+      provider: "p-deepseek",
+      upstreamModel: "up-native",
+      supportsFastMode: true,
+    },
+  ]);
+
+  const res = await rawRequest(port, {
+    method: "POST",
+    path: "/v1/messages",
+    headers: { ...AUTH_HEADERS },
+    body: JSON.stringify(chatBody({ model: "claude-fast-native", speed: "fast" })),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.requests.length, 1);
+  const upstreamBody = JSON.parse(upstream.requests[0]!.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(upstreamBody.model, "up-native");
+  assert.equal(upstreamBody.speed, "fast");
+  const parsed = JSON.parse(res.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(parsed.model, "claude-fast-native");
+  assert.deepEqual(parsed.usage, { input_tokens: 2, output_tokens: 3, speed: "fast" });
+});
+
+test("Fast HTTP：SSE message_start 模型名恢复别名且不补写缺失的 usage.speed", async (t) => {
+  const ssePayload = [
+    'event: message_start',
+    'data: {"type":"message_start","message":{"id":"msg_fast_sse","type":"message","role":"assistant","model":"real-sse-fast","content":[],"stop_reason":null,"usage":{"input_tokens":5,"output_tokens":0}}}',
+    '',
+    'event: message_delta',
+    'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}',
+    '',
+    'event: message_stop',
+    'data: {"type":"message_stop"}',
+    '',
+    'data: [DONE]',
+    '',
+  ].join("\n");
+  const upstream = await startUpstream((_rec, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(ssePayload);
+  });
+  const { port } = await startFastHttpGateway(t, upstream, [
+    {
+      name: "claude-fast-sse",
+      provider: "p-deepseek",
+      upstreamModel: "up-sse-normal",
+      fastUpstreamModel: "up-sse-fast",
+      supportsFastMode: false,
+    },
+  ]);
+
+  const res = await rawRequest(port, {
+    method: "POST",
+    path: "/v1/messages",
+    headers: { ...AUTH_HEADERS },
+    body: JSON.stringify(chatBody({ model: "claude-fast-sse", speed: "fast", stream: true })),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.requests.length, 1);
+  const upstreamBody = JSON.parse(upstream.requests[0]!.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(upstreamBody.model, "up-sse-fast", "supportsFastMode: false 不影响路由映射");
+  assert.ok(!("speed" in upstreamBody));
+
+  const text = res.body.toString("utf8");
+  assert.ok(text.includes('"model":"claude-fast-sse"'), "SSE message_start 模型名恢复为请求别名");
+  assert.ok(!text.includes("real-sse-fast"));
+  const deltaLine = text.split("\n").find((line) => line.startsWith("data: ") && line.includes('"message_delta"'));
+  assert.ok(deltaLine);
+  const delta = JSON.parse(deltaLine.slice(6)) as { usage: Record<string, unknown> };
+  assert.deepEqual(delta.usage, { output_tokens: 9 }, "上游未返回 usage.speed 时网关不补写");
+});
+
+test("Fast HTTP：上游 429 限流原样透传状态/响应头/错误体且只打上游 1 次（不重试不降级）", async (t) => {
+  const errText = JSON.stringify({
+    type: "error",
+    error: { type: "rate_limit_error", message: "fast capacity exhausted" },
+  });
+  const upstream = await startUpstream((_rec, res) => {
+    res.writeHead(429, {
+      "content-type": "application/json",
+      "retry-after": "17",
+      "anthropic-fast-output-tokens-remaining": "0",
+    });
+    res.end(errText);
+  });
+  const { port } = await startFastHttpGateway(t, upstream, [
+    {
+      name: "claude-fast-429",
+      provider: "p-deepseek",
+      upstreamModel: "up-429-normal",
+      fastUpstreamModel: "up-429-fast",
+      supportsFastMode: true,
+    },
+  ]);
+
+  const res = await rawRequest(port, {
+    method: "POST",
+    path: "/v1/messages",
+    headers: { ...AUTH_HEADERS },
+    body: JSON.stringify(chatBody({ model: "claude-fast-429", speed: "fast" })),
+  });
+  assert.equal(res.status, 429);
+  assert.equal(res.headers["retry-after"], "17");
+  assert.equal(res.headers["anthropic-fast-output-tokens-remaining"], "0");
+  assert.equal(res.body.toString("utf8"), errText, "错误体不被改写");
+  assert.equal(upstream.requests.length, 1, "网关不得自动重试或降级普通模型");
+  const sent = JSON.parse(upstream.requests[0]!.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(sent.model, "up-429-fast");
+  assert.ok(!("speed" in sent));
+});
+
+test("Fast HTTP：上游 400 错误原样透传且只打上游 1 次（不剥 speed 重发）", async (t) => {
+  const errText = JSON.stringify({
+    type: "error",
+    error: { type: "invalid_request_error", message: "model does not support speed or not found" },
+  });
+  const upstream = await startUpstream((_rec, res) => {
+    res.writeHead(400, { "content-type": "application/json" });
+    res.end(errText);
+  });
+  const { port } = await startFastHttpGateway(t, upstream, [
+    {
+      name: "claude-fast-400",
+      provider: "p-deepseek",
+      upstreamModel: "up-400-normal",
+      fastUpstreamModel: "up-400-fast",
+    },
+  ]);
+
+  const res = await rawRequest(port, {
+    method: "POST",
+    path: "/v1/messages",
+    headers: { ...AUTH_HEADERS },
+    body: JSON.stringify(chatBody({ model: "claude-fast-400", speed: "fast" })),
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.toString("utf8"), errText);
+  assert.equal(upstream.requests.length, 1);
+  const sent = JSON.parse(upstream.requests[0]!.body.toString("utf8")) as Record<string, unknown>;
+  assert.equal(sent.model, "up-400-fast");
+  assert.ok(!("speed" in sent));
+});
