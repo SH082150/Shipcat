@@ -54,6 +54,7 @@ export interface ModelEntry {
   /** 模型选择器里标题下的描述（仅高级配置经网关下发）。 */
   readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
+  readonly supportsFastMode?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: string;
   readonly isFamilyDefault?: boolean;
@@ -64,6 +65,8 @@ export interface ModelEntry {
   /** 供应商显示名（由主进程 join 索引得到）。 */
   readonly providerName?: string;
   readonly upstreamModel?: string;
+  /** 独立 Fast 上游模型 ID（仅高级配置使用）。 */
+  readonly fastUpstreamModel?: string;
 }
 
 export interface ModelInput {
@@ -71,6 +74,7 @@ export interface ModelInput {
   readonly labelOverride?: string;
   readonly descriptionOverride?: string;
   readonly supports1m?: boolean;
+  readonly supportsFastMode?: boolean;
   readonly prefer1m?: boolean;
   readonly anthropicFamilyTier?: string;
   readonly isFamilyDefault?: boolean;
@@ -78,6 +82,8 @@ export interface ModelInput {
   readonly maxEffort?: string;
   readonly provider?: string;
   readonly upstreamModel?: string;
+  /** 独立 Fast 上游模型 ID（仅高级配置使用）。 */
+  readonly fastUpstreamModel?: string;
 }
 
 export interface ProfileSummary {

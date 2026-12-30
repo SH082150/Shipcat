@@ -3,7 +3,9 @@
  */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { createTranslator } from "../ui/renderer/components/i18n.ts";
@@ -19,6 +21,8 @@ import {
 } from "../ui/renderer/pages/profiles.ts";
 import type { ProfilesDemo } from "../ui/renderer/pages/profiles.ts";
 import { DEMO_PROVIDERS } from "../ui/renderer/pages/providers.ts";
+import * as profileServices from "../ui/main/services/profiles.ts";
+import { add as addCoreProvider } from "../core/archive/providers/index.ts";
 
 const read = (relative: string): string =>
   readFileSync(new URL(`../${relative}`, import.meta.url), "utf8");
@@ -538,4 +542,133 @@ test("profiles v2 尺寸：标题、按钮、输入框与行高（间距放宽�
   assert.match(block(css, "\n.profile-switch {"), /width:\s*36px/);
   assert.match(block(css, ".profile-claude-row--draft {"), /gap:\s*8px/);
   assert.match(block(css, ".profile-claude-input {"), /max-width:\s*none/);
+});
+
+test("Fast 服务映射：createProfile/getProfile/addModel/updateModel 全链路保留两个字段", () => {
+  const home = mkdtempSync(join(tmpdir(), "shipcat-fast-svc-"));
+  try {
+    const prov = addCoreProvider(
+      {
+        name: "fast-up",
+        inferenceGatewayBaseUrl: "https://example.com/anthropic",
+        inferenceGatewayApiKey: "sk-fast-test",
+        inferenceGatewayAuthScheme: "bearer",
+      },
+      { home },
+    );
+    const created = profileServices.createProfile(
+      {
+        name: "Fast 服务高级",
+        mode: "advanced",
+        port: 19311,
+        gatewayToken: "tok-fast-svc",
+        models: [
+          {
+            name: "claude-svc-1",
+            provider: prov.id,
+            upstreamModel: "up-svc-1",
+            supportsFastMode: true,
+            fastUpstreamModel: "up-svc-1-fast",
+            labelOverride: "初始标签",
+          },
+        ],
+      },
+      { home },
+    );
+    assert.equal(created.models[0]?.supportsFastMode, true);
+    assert.equal(created.models[0]?.fastUpstreamModel, "up-svc-1-fast");
+
+    const first = created.models[0]!;
+    const afterLabel = profileServices.updateModel(
+      created.id,
+      "claude-svc-1",
+      { ...first, labelOverride: "只改标签", upstreamModel: "up-svc-1" },
+      { home },
+    );
+    assert.equal(afterLabel.models[0]?.labelOverride, "只改标签");
+    assert.equal(afterLabel.models[0]?.supportsFastMode, true, "改 labelOverride 不得丢 supportsFastMode");
+    assert.equal(afterLabel.models[0]?.fastUpstreamModel, "up-svc-1-fast", "改 labelOverride 不得丢 fastUpstreamModel");
+
+    const afterUpstream = profileServices.updateModel(
+      created.id,
+      "claude-svc-1",
+      { ...afterLabel.models[0]!, upstreamModel: "up-svc-1-new" },
+      { home },
+    );
+    assert.equal(afterUpstream.models[0]?.upstreamModel, "up-svc-1-new");
+    assert.equal(afterUpstream.models[0]?.supportsFastMode, true);
+    assert.equal(afterUpstream.models[0]?.fastUpstreamModel, "up-svc-1-fast");
+
+    const cleared = profileServices.updateModel(
+      created.id,
+      "claude-svc-1",
+      {
+        name: "claude-svc-1",
+        provider: prov.id,
+        upstreamModel: "up-svc-1-new",
+        supportsFastMode: false,
+        fastUpstreamModel: undefined,
+      },
+      { home },
+    );
+    assert.equal(cleared.models[0]?.supportsFastMode, false);
+    assert.equal(cleared.models[0]?.fastUpstreamModel, undefined, "显式 undefined 清除 fastUpstreamModel");
+
+    const added = profileServices.addModel(
+      created.id,
+      {
+        name: "claude-svc-2",
+        provider: prov.id,
+        upstreamModel: "up-svc-2",
+        supportsFastMode: true,
+        fastUpstreamModel: "up-svc-2-fast",
+      },
+      { home },
+    );
+    assert.equal(added.models[1]?.supportsFastMode, true);
+    assert.equal(added.models[1]?.fastUpstreamModel, "up-svc-2-fast");
+
+    const reloaded = profileServices.getProfile(created.id, { home });
+    assert.equal(reloaded.models[0]?.supportsFastMode, false);
+    assert.equal(reloaded.models[1]?.fastUpstreamModel, "up-svc-2-fast");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Fast 服务映射：standard 支持 supportsFastMode 且拒绝 fastUpstreamModel", () => {
+  const home = mkdtempSync(join(tmpdir(), "shipcat-fast-std-"));
+  try {
+    const prov = addCoreProvider(
+      {
+        name: "fast-std-up",
+        inferenceGatewayBaseUrl: "https://example.com/anthropic",
+        inferenceGatewayApiKey: "sk-fast-std",
+        inferenceGatewayAuthScheme: "bearer",
+      },
+      { home },
+    );
+    const std = profileServices.createProfile(
+      {
+        name: "Fast 服务标准",
+        mode: "standard",
+        models: [{ name: "claude-std-fast", provider: prov.id, supportsFastMode: true }],
+      },
+      { home },
+    );
+    assert.equal(std.models[0]?.supportsFastMode, true);
+    assert.equal(std.models[0]?.fastUpstreamModel, undefined);
+
+    assert.throws(
+      () =>
+        profileServices.addModel(
+          std.id,
+          { name: "claude-std-bad", provider: prov.id, fastUpstreamModel: "bad-fast" },
+          { home },
+        ),
+      (err: unknown) => (err as { code?: string }).code === "VALIDATION",
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
