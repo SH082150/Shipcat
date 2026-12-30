@@ -1278,6 +1278,7 @@ function profileModelDraft(model: ModelEntryDto): ProfileModelDraft {
     ...(model.labelOverride === undefined ? {} : { labelOverride: model.labelOverride }),
     ...(model.descriptionOverride === undefined ? {} : { descriptionOverride: model.descriptionOverride }),
     ...(model.supports1m === undefined ? {} : { supports1m: model.supports1m }),
+    ...(model.supportsFastMode === undefined ? {} : { supportsFastMode: model.supportsFastMode }),
     ...(model.prefer1m === undefined ? {} : { prefer1m: model.prefer1m }),
     ...(model.anthropicFamilyTier === undefined
       ? {}
@@ -1290,6 +1291,7 @@ function profileModelDraft(model: ModelEntryDto): ProfileModelDraft {
     ...(model.provider === undefined ? {} : { provider: model.provider }),
     ...(model.providerName === undefined ? {} : { providerName: model.providerName }),
     ...(model.upstreamModel === undefined ? {} : { upstreamModel: model.upstreamModel }),
+    ...(model.fastUpstreamModel === undefined ? {} : { fastUpstreamModel: model.fastUpstreamModel }),
   };
 }
 
@@ -1604,6 +1606,7 @@ function readModelForm(scope: HTMLElement): ModelInput {
     labelOverride: input("labelOverride")?.value.trim() || undefined,
     descriptionOverride: input("descriptionOverride")?.value.trim() || undefined,
     supports1m: checked("supports1m"),
+    supportsFastMode: checked("supportsFastMode"),
     prefer1m: checked("prefer1m"),
     anthropicFamilyTier: input("anthropicFamilyTier")?.value || undefined,
     isFamilyDefault: checked("isFamilyDefault"),
@@ -1611,6 +1614,7 @@ function readModelForm(scope: HTMLElement): ModelInput {
     maxEffort: input("maxEffort")?.value || undefined,
     provider: input("provider")?.value || undefined,
     upstreamModel: input("upstreamModel")?.value.trim() || undefined,
+    fastUpstreamModel: input("fastUpstreamModel")?.value.trim() || undefined,
   };
 }
 
