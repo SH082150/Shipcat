@@ -73,6 +73,7 @@ const MODEL_FIELDS = [
   "name",
   "labelOverride",
   "supports1m",
+  "supportsFastMode",
   "prefer1m",
   "anthropicFamilyTier",
   "isFamilyDefault",
@@ -147,7 +148,7 @@ function modelFieldOf(
 }
 
 function modelKind(field: (typeof MODEL_FIELDS)[number]): SyncKind {
-  if (field === "supports1m" || field === "prefer1m" || field === "isFamilyDefault") return "boolean";
+  if (field === "supports1m" || field === "supportsFastMode" || field === "prefer1m" || field === "isFamilyDefault") return "boolean";
   if (field === "anthropicFamilyTier" || field === "maxEffort") return "select";
   return "text";
 }
