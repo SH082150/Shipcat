@@ -626,3 +626,191 @@ test("token 限额：系统字段写入生成根键，透传手写同值被过�
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("Fast 字段：advanced create/addEntry/updateEntry 持久化与清除", () => {
+  const home = makeHome();
+  try {
+    const prov = add(deepseek, { home });
+    const created = create(
+      {
+        name: "Fast 高级",
+        mode: "advanced",
+        port: 19221,
+        gatewayToken: "tok-fast",
+        inferenceModels: [
+          {
+            name: "claude-sonnet-main",
+            provider: prov.id,
+            upstreamModel: "deepseek-chat",
+            supportsFastMode: true,
+            fastUpstreamModel: "deepseek-fast",
+          },
+        ],
+      },
+      { home },
+    );
+    const sidecarPath = join(profilesDir(home), `${created.id}.json`);
+    const readModels = (): Record<string, unknown>[] =>
+      (JSON.parse(readFileSync(sidecarPath, "utf8")) as { inferenceModels: Record<string, unknown>[] })
+        .inferenceModels;
+
+    assert.equal(readModels()[0]?.supportsFastMode, true);
+    assert.equal(readModels()[0]?.fastUpstreamModel, "deepseek-fast");
+
+    addEntry(
+      created.id,
+      {
+        name: "claude-opus-extra",
+        provider: prov.id,
+        upstreamModel: "claude-opus-4-6",
+        supportsFastMode: false,
+      },
+      { home },
+    );
+    assert.equal(readModels()[1]?.supportsFastMode, false);
+    assert.ok(!("fastUpstreamModel" in (readModels()[1] ?? {})));
+
+    updateEntry(
+      created.id,
+      {
+        ...advEntry(prov.id),
+        labelOverride: "改标签",
+        supportsFastMode: false,
+        fastUpstreamModel: "deepseek-fast-2",
+      },
+      { home },
+    );
+    assert.equal(readModels()[0]?.labelOverride, "改标签");
+    assert.equal(readModels()[0]?.supportsFastMode, false);
+    assert.equal(readModels()[0]?.fastUpstreamModel, "deepseek-fast-2");
+
+    updateEntry(created.id, advEntry(prov.id), { home });
+    assert.ok(!("supportsFastMode" in (readModels()[0] ?? {})), "未传 supportsFastMode 时应删除旧键");
+    assert.ok(!("fastUpstreamModel" in (readModels()[0] ?? {})), "未传 fastUpstreamModel 时应删除旧键");
+
+    const reloaded = get(created.id, { home });
+    assert.equal(reloaded.mode, "advanced");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Fast 字段：standard 拒绝 fastUpstreamModel，非法类型与空白串报 VALIDATION", () => {
+  const home = makeHome();
+  try {
+    const prov = add(deepseek, { home });
+    const std = create(
+      {
+        name: "Fast 标准",
+        mode: "standard",
+        inferenceModels: [{ ...stdEntry(prov.id), supportsFastMode: false }],
+      },
+      { home },
+    );
+    const stdSidecar = JSON.parse(
+      readFileSync(join(profilesDir(home), `${std.id}.json`), "utf8"),
+    ) as { inferenceModels: Record<string, unknown>[] };
+    assert.equal(stdSidecar.inferenceModels[0]?.supportsFastMode, false);
+    assert.ok(!("fastUpstreamModel" in (stdSidecar.inferenceModels[0] ?? {})));
+
+    assert.throws(
+      () =>
+        addEntry(
+          std.id,
+          { ...stdEntry(prov.id), name: "claude-other", fastUpstreamModel: "some-fast" },
+          { home },
+        ),
+      (err: unknown) =>
+        err instanceof ProfilesError &&
+        err.code === "VALIDATION" &&
+        err.message === "仅高级配置支持 fastUpstreamModel",
+    );
+    assert.throws(
+      () =>
+        updateEntry(
+          std.id,
+          { ...stdEntry(prov.id), fastUpstreamModel: "some-fast" },
+          { home },
+        ),
+      (err: unknown) => err instanceof ProfilesError && err.code === "VALIDATION",
+    );
+
+    const adv = create(
+      { name: "Fast 校验", mode: "advanced", port: 19222, gatewayToken: "tok" },
+      { home },
+    );
+    for (const bad of ["", "   "]) {
+      assert.throws(
+        () =>
+          addEntry(
+            adv.id,
+            { ...advEntry(prov.id), name: "claude-adv-bad", fastUpstreamModel: bad },
+            { home },
+          ),
+        (err: unknown) => err instanceof ProfilesError && err.code === "VALIDATION",
+      );
+    }
+    assert.throws(
+      () =>
+        addEntry(
+          adv.id,
+          {
+            ...advEntry(prov.id),
+            name: "claude-adv-nonbool",
+            supportsFastMode: "yes" as unknown as boolean,
+          },
+          { home },
+        ),
+      (err: unknown) => err instanceof ProfilesError && err.code === "VALIDATION",
+    );
+    addEntry(
+      adv.id,
+      { ...advEntry(prov.id), supportsFastMode: false, fastUpstreamModel: "custom-fast-id" },
+      { home },
+    );
+    const advSidecar = JSON.parse(
+      readFileSync(join(profilesDir(home), `${adv.id}.json`), "utf8"),
+    ) as { inferenceModels: Record<string, unknown>[] };
+    assert.equal(advSidecar.inferenceModels[0]?.fastUpstreamModel, "custom-fast-id");
+    assert.equal(advSidecar.inferenceModels[0]?.supportsFastMode, false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Fast 字段：readOnly 原样镜像 supportsFastMode 且拒绝写入", () => {
+  const home = makeHome();
+  try {
+    mkdirSync(profilesDir(home), { recursive: true });
+    const id = "22222222-3333-4333-8444-555555555555";
+    writeFileSync(
+      join(profilesDir(home), `${id}.json`),
+      JSON.stringify({
+        version: 1,
+        mode: "readOnly",
+        inferenceModels: [{ name: "claude-sonnet-4-5", supportsFastMode: true }],
+      }),
+    );
+    writeFileSync(
+      join(profilesDir(home), "_meta.json"),
+      JSON.stringify({ version: 1, appliedId: null, entries: [{ id, name: "Fast 只读镜像" }] }),
+    );
+    const profile = get(id, { home });
+    assert.equal(profile.inferenceModels[0]?.supportsFastMode, true);
+    assert.throws(
+      () =>
+        updateEntry(
+          id,
+          { name: "claude-sonnet-4-5", supportsFastMode: false },
+          { home },
+        ),
+      (err: unknown) => err instanceof ProfilesError && err.code === "CONFLICT",
+    );
+    assert.throws(
+      () => addEntry(id, { name: "claude-new", supportsFastMode: true }, { home }),
+      (err: unknown) => err instanceof ProfilesError && err.code === "CONFLICT",
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
